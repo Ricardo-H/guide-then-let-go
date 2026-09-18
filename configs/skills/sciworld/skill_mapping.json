@@ -1,0 +1,49 @@
+{
+  "skill_files": {
+    "general_skills": "general_skills.md",
+    "thermodynamics": "thermodynamics.md",
+    "chemistry": "chemistry.md",
+    "biology": "biology.md",
+    "electricity": "electricity.md",
+    "mechanics": "mechanics.md"
+  },
+  "task_to_skill": {
+    "boil": "thermodynamics",
+    "freeze": "thermodynamics",
+    "melt": "thermodynamics",
+    "change-the-state-of-matter-of": "thermodynamics",
+    "measure-melting-point-known-substance": "thermodynamics",
+    "measure-melting-point-unknown-substance": "thermodynamics",
+    "use-thermometer": "thermodynamics",
+    "chemistry-mix": "chemistry",
+    "chemistry-mix-paint-secondary-color": "chemistry",
+    "chemistry-mix-paint-tertiary-color": "chemistry",
+    "find-animal": "biology",
+    "find-living-thing": "biology",
+    "find-non-living-thing": "biology",
+    "find-plant": "biology",
+    "grow-fruit": "biology",
+    "grow-plant": "biology",
+    "identify-life-stages-1": "biology",
+    "identify-life-stages-2": "biology",
+    "lifespan-longest-lived": "biology",
+    "lifespan-longest-lived-then-shortest-lived": "biology",
+    "lifespan-shortest-lived": "biology",
+    "mendelian-genetics-known-plant": "biology",
+    "mendelian-genetics-unknown-plant": "biology",
+    "power-component": "electricity",
+    "power-component-renewable-vs-nonrenewable-energy": "electricity",
+    "test-conductivity": "electricity",
+    "test-conductivity-of-unknown-substances": "electricity",
+    "inclined-plane-determine-angle": "mechanics",
+    "inclined-plane-friction-named-surfaces": "mechanics",
+    "inclined-plane-friction-unnamed-surfaces": "mechanics"
+  },
+  "task_keywords": {
+    "thermodynamics": ["boil", "freeze", "melt", "state of matter", "melting point", "thermometer", "temperature"],
+    "chemistry": ["mix", "paint", "chemical", "color"],
+    "biology": ["animal", "plant", "living thing", "grow", "life stage", "lifespan", "genetics", "offspring"],
+    "electricity": ["conductivity", "conductive", "circuit", "power", "renewable", "battery", "wire"],
+    "mechanics": ["inclined plane", "friction", "angle", "ramp"]
+  }
+}

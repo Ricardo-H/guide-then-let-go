@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# shellcheck source=../gtl_env.sh
+source "${ROOT}/scripts/gtl_env.sh"
+
+ENV_NAME=${1:-all}
+INSTALL=${INSTALL:-0}
+case "${ENV_NAME}" in
+  alfworld)
+    if [[ "${INSTALL}" == 1 ]]; then
+      TORCH_WHEELS="${GTL_ROOT}/cache/wheels/torch-cu128"
+      if compgen -G "${TORCH_WHEELS}/torch-2.8.0+cu128-*.whl" >/dev/null; then
+        "${GTL_ENV}/bin/pip" install --no-index --find-links "${TORCH_WHEELS}" 'torch==2.8.0+cu128'
+      fi
+      "${GTL_ENV}/bin/pip" install -e "${GTL_ROOT}[vllm]" alfworld==0.4.2 gymnasium==0.29.1 stable-baselines3==2.6.0
+    fi
+    test -f "${GTL_ROOT}/agent_system/environments/env_package/alfworld/configs/config_tw.yaml"
+    "${GTL_ENV}/bin/python" -c 'from agent_system.environments.env_package.alfworld import build_alfworld_envs, alfworld_projection; print("ALFWorld package OK")'
+    ;;
+  webshop)
+    if [[ "${INSTALL}" == 1 ]]; then
+      "${GTL_WEBSHOP_ENV}/bin/pip" install -r "${GTL_ROOT}/agent_system/environments/env_package/webshop/webshop/requirements.txt"
+      "${GTL_WEBSHOP_ENV}/bin/pip" install -e "${GTL_ROOT}[vllm]"
+    fi
+    test -x "${GTL_WEBSHOP_ENV}/bin/python" || {
+      printf 'WebShop requires a persistent Python environment at %s\n' "${GTL_WEBSHOP_ENV}" >&2
+      exit 1
+    }
+    test -f "${GTL_ROOT}/agent_system/environments/env_package/webshop/webshop/setup.sh"
+    for asset in items_shuffle_1000.json items_ins_v2_1000.json; do
+      test -s "${WEBSHOP_DATA}/${asset}" || {
+        printf 'Missing WebShop asset: %s/%s\n' "${WEBSHOP_DATA}" "${asset}" >&2
+        printf 'The upstream Google Drive link may require a browser cookie or manual download.\n' >&2
+        exit 1
+      }
+    done
+    test -s "${WEBSHOP_SEARCH_ENGINE}/indexes_1k/segments_1" || {
+      printf 'Missing WebShop Lucene index: %s/indexes_1k\n' "${WEBSHOP_SEARCH_ENGINE}" >&2
+      exit 1
+    }
+    "${GTL_WEBSHOP_ENV}/bin/python" -c 'from agent_system.environments.env_package.webshop import build_webshop_envs, webshop_projection; print("WebShop package OK")'
+    ;;
+  search)
+    "${GTL_ROOT}/scripts/gtl/setup_search.sh"
+    ;;
+  sciworld)
+    if [[ "${INSTALL}" == 1 ]]; then
+      "${SCIWORLD_ENV}/bin/pip" install scienceworld==1.2.3
+    fi
+    test -x "${SCIWORLD_ENV}/bin/python" || {
+      printf 'ScienceWorld requires a persistent Python environment at %s\n' "${SCIWORLD_ENV}" >&2
+      exit 1
+    }
+    # ScienceWorld's simulator is a JVM process per env worker. java is not on the
+    # bare PATH here; gtl_env.sh points JAVA_HOME at the bundled OpenJDK 21.
+    test -x "${JAVA_HOME}/bin/java" || {
+      printf 'ScienceWorld requires a JVM at %s/bin/java\n' "${JAVA_HOME}" >&2
+      exit 1
+    }
+    # The variation splits are generated from the pinned jar rather than committed
+    # by hand, so a missing file means the generator has not run in this deployment.
+    # All three levels are checked: L2 (--splits unseen_task) has its own train set,
+    # so a deployment missing only L2_idx.json would pass setup and then fail at
+    # env construction time.  The index filenames keep RLVMR's L-numbering even
+    # though the split labels are seen / unseen / unseen_task -- these files are
+    # vendored artefacts checked byte-for-byte against variations_idx/rlvmr_reference/.
+    for level in L0 L1 L2; do
+      idx="${GTL_ROOT}/agent_system/environments/env_package/sciworld/variations_idx/${level}_idx.json"
+      test -s "${idx}" || {
+        printf 'Missing ScienceWorld variation index: %s\n' "${idx}" >&2
+        printf 'Regenerate: %s/bin/python %s/agent_system/environments/env_package/sciworld/gen_variations_idx.py\n' \
+          "${SCIWORLD_ENV}" "${GTL_ROOT}" >&2
+        exit 1
+      }
+    done
+    # Boot a throwaway JVM: proves the wheel's bundled jar loads under this JDK,
+    # which is the one thing a present variation index does not by itself establish.
+    "${SCIWORLD_ENV}/bin/python" -c 'from scienceworld import ScienceWorldEnv; e = ScienceWorldEnv(None, None, envStepLimit=1); e.close(); print("scienceworld wheel + bundled jar OK")'
+    "${SCIWORLD_ENV}/bin/python" -c 'from agent_system.environments.env_package.sciworld import build_sciworld_envs, sciworld_projection; print("ScienceWorld package OK")'
+    ;;
+  all)
+    "$0" alfworld
+    "$0" webshop
+    "$0" search
+    "$0" sciworld
+    ;;
+  *)
+    printf 'usage: %s [alfworld|webshop|search|sciworld|all]\n' "$0" >&2
+    exit 2
+    ;;
+esac

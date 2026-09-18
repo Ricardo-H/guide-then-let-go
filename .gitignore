@@ -1,0 +1,86 @@
+# The checkout may double as the runtime root: these are created by training and
+# evaluation runs and must never be committed.
+/data/
+/models/
+/checkpoints/
+/conda-envs/
+/cache/
+/evaluations/
+/logs/
+/trajectories/
+/wandb/
+/outputs/
+/java/
+/micromamba/
+Miniconda*.sh
+micromamba*.tar.bz2
+
+# Local credentials and editor/agent state
+/.secrets/
+.env
+/.claude/
+/.vscode/
+/.idea/
+
+# Large or generated run artifacts
+*.pt
+*.ckpt
+*.parquet
+*.log
+*.out
+*.tar.gz
+wget-log
+tmux-*.log
+
+# Byte-compiled / packaging
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg
+*.egg-info/
+.eggs/
+build/
+dist/
+sdist/
+develop-eggs/
+downloads/
+.installed.cfg
+.Python
+
+# Testing / coverage
+.pytest_cache/
+.cache
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+.tox/
+.hypothesis/
+nosetests.xml
+
+# Virtualenvs
+venv/
+.venv/
+ENV/
+.python-version
+
+# Sphinx
+docs/_build/
+**/_build/
+
+# Editors / OS
+.DS_Store
+*.swp
+.spyderproject
+.ropeproject
+.ipynb_checkpoints
+
+# Scratch
+/tmp/
+.tmp
+*.lock
+
+# RLVMR reference index: fetched on demand by scripts/gtl/download_rlvmr_index.py,
+# never redistributed here (upstream license is NOASSERTION).
+agent_system/environments/env_package/sciworld/variations_idx/rlvmr_reference/*.json

@@ -1,0 +1,75 @@
+This project includes code from the verl project.
+
+Copyright 2023-2024 Bytedance Ltd. and/or its affiliates
+
+Additional modifications and contributions:
+
+Copyright 2025 Nanyang Technological University (NTU), Singapore and the verl-agent (GiGPO) team.
+
+
+THIRD-PARTY COMPONENTS
+======================
+
+This repository vendors or derives from the following projects. Where a vendored
+subdirectory carries its own license file, that file governs its contents.
+
+- veRL -- https://github.com/volcengine/verl (Apache-2.0)
+  Trainer, worker and Hydra configuration infrastructure. See LICENSE.
+
+- verl-agent / GiGPO -- https://github.com/langfengQ/verl-agent (Apache-2.0)
+  Multi-turn rollout loop and the agent_system/environments/env_package
+  architecture.
+
+- SDAR -- https://github.com/ZJU-REAL/SDAR
+  On-policy distillation trainer that verl/trainer/main_sod.py derives from.
+
+- ALFWorld -- https://github.com/alfworld/alfworld
+  Vendored under agent_system/environments/env_package/alfworld/.
+  See agent_system/environments/env_package/alfworld/LICENSE.
+
+- WebShop -- https://github.com/princeton-nlp/WebShop
+  Vendored under agent_system/environments/env_package/webshop/.
+  See agent_system/environments/env_package/webshop/webshop/LICENSE.md.
+
+- ScienceWorld -- https://github.com/allenai/ScienceWorld (Apache-2.0)
+  Copyright 2022 Cognitive AI Lab and Allen Institute for Artificial Intelligence.
+  Wang, Jansen, Cote, Ammanabrolu, "ScienceWorld: Is your Agent Smarter than a
+  5th Grader?", EMNLP 2022, arXiv:2203.07540.
+  The simulator itself is consumed as the published `scienceworld` PyPI wheel and
+  is not vendored here.
+
+- RLVMR -- https://github.com/Tencent/DigitalHuman/tree/main/RLVMR
+  Zhang et al., "RLVMR: Reinforcement Learning with Verifiable Meta-Reasoning
+  Rewards for Robust Long-Horizon Agents", arXiv:2507.22844 (2025).
+  NO RLVMR CONTENT IS REDISTRIBUTED HERE. GitHub reports the upstream
+  repository's license as NOASSERTION, so this project ships none of its files.
+  What is shared with RLVMR is the ScienceWorld experimental PROTOCOL (task set,
+  split definitions, step limits, reward and success criteria), which we follow
+  deliberately so our baselines are comparable to its Table 1.
+    * agent_system/environments/env_package/sciworld/envs.py is our own
+      implementation on Ray actors; upstream uses torch.multiprocessing. It
+      shares 19 of 207 substantive lines with upstream, all of them interface
+      method names, loop headers and gym-API return tuples.
+    * .../sciworld/projection.py follows verl-agent's Apache-2.0
+      alfworld/projection.py pattern, with which it shares strictly more lines
+      (17) than with RLVMR (7) -- every line shared with RLVMR is part of that
+      Apache-2.0 subset, which RLVMR also builds on.
+    * .../sciworld/variations_idx/L{0,1,2}_idx.json are generated locally from
+      the installed ScienceWorld jar by .../sciworld/gen_variations_idx.py.
+    * RLVMR's own variation index is NOT included. Evaluating in their index
+      ordering is optional and fetches their file on demand, under upstream's
+      terms, via scripts/gtl/download_rlvmr_index.py. See
+      .../sciworld/variations_idx/rlvmr_reference/README.md.
+  See agent_system/environments/env_package/SOURCE.md for the full provenance
+  and a per-item diff.
+
+- Search-R1 -- https://github.com/PeterGriffinJin/Search-R1
+  Parquet dataset schema and retriever protocol for the Search-QA environment.
+
+- SkyRL-Gym
+  A compatible subset is vendored under
+  agent_system/environments/env_package/search/third_party/.
+  See agent_system/environments/env_package/search/third_party/LICENSE.
+
+- SkillRL -- https://github.com/aiming-lab/SkillRL
+  Skill-conditioning prompts and mappings under configs/skills/.
