@@ -1,7 +1,7 @@
 """
 SOD (Step-wise On-policy Distillation) Trainer.
 
-Extends SkillSDRayTrainer to support:
+Extends RLSDRayTrainer to support:
 1. External teacher model via RefPolicy worker (instead of self-distillation).
 2. SOD/OPD advantage modification (instead of auxiliary loss).
 

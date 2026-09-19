@@ -76,7 +76,8 @@ them is relocatable with an environment variable; see `deployment.md`.
   - `main_sod.py` — the OPD family: `grpo_opd`, `sod`, and `global-2`.
   - `main_atod.py` — the ATOD baseline trainer (fixed-time coefficient
     annealing + T-DUR).
-  - `ppo/` — Ray trainer implementations per method, plus
+  - `ppo/` — the Ray trainer implementations (`ray_trainer.py` →
+    `rlsd_ray_trainer.py` → `sod_ray_trainer.py` → `atod_ray_trainer.py`), plus
     `ppo/gtl_gated_soft.py` (the gate schedule and the weighted reverse-KL
     loss).
   - `config/` — Hydra default configs.
