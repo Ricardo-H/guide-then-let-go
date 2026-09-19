@@ -59,14 +59,20 @@ METHODS = {
         "verl.trainer.main_ppo", needs_teacher=False, trainable=False,
         kl_overrides=NO_ACTOR_KL,
     ),
-    # grpo: GRPO with the actor KL penalty to the frozen reference, plus
-    # zero-variance advantage zeroing.  A group whose reward std collapses below
-    # 1e-4 carries no learnable relative signal, so its advantage is 0 rather
-    # than ``-penalty/epsilon`` = O(1e5).  The divide-by-std formula is untouched
-    # for every non-degenerate group, so this is GRPO and not Dr.GRPO.
+    # grpo: the paper's baseline and the teacher-training method.  The actor KL
+    # penalty to the frozen reference is its identity (GRPO_KL); plainly GRPO,
+    # not Dr.GRPO.
+    #
+    # No ``zero_variance_advantage``: that switch zeroes the advantage of any
+    # group whose reward std < 1e-4, which patched a symptom of
+    # ``compute_mean_std_cross_steps=false`` -- a later-turn row normalized
+    # against a group population it was excluded from divides by a std of ~0 and
+    # explodes to +-1e5.  ``BASE_OVERRIDES`` now sets cross-steps ``true``, which
+    # makes every normalized row part of its group's statistics and removes the
+    # blowup structurally, so the guard has nothing left to guard.  Keeping it
+    # would only make this method differ from plain GRPO on degenerate groups.
     "grpo": Method(
         "verl.trainer.main_ppo", needs_teacher=False, kl_overrides=GRPO_KL,
-        overrides=("algorithm.zero_variance_advantage=true",),
     ),
     # ---- BASELINES --------------------------------------------------------
     # grpo_opd: fixed-weight advantage-space GRPO + OPD.  The teacher term

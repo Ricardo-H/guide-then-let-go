@@ -76,18 +76,33 @@ def test_grpo_train_command_carries_legacy_kl(monkeypatch):
     assert "actor_rollout_ref.actor.kl_loss_coef=0.01" in command
 
 
-def test_single_grpo_method_guards_zero_variance_groups(monkeypatch):
-    # There is exactly one GRPO method, and it zeroes the advantage of a group
-    # whose reward std collapses (otherwise a per-row penalty divided by
-    # epsilon=1e-6 explodes to O(1e5)).  The divide-by-std formula is untouched
-    # for every non-degenerate group, so this stays GRPO and not Dr.GRPO.
+def test_single_grpo_method_takes_cross_step_statistics(monkeypatch):
+    # There is exactly one GRPO method.  It relies on cross-step group statistics
+    # rather than the zero-variance guard: with every normalized row inside its
+    # group's mean/std population, no advantage can divide by a std of ~0 and
+    # explode to O(1e5), so the guard is redundant and must not reappear as a
+    # second "stabilized" GRPO id.
     assert "grpo_zvar" not in METHODS
-    assert "algorithm.zero_variance_advantage=true" in METHODS["grpo"].overrides
+    assert METHODS["grpo"].overrides == ()
     monkeypatch.setenv("WANDB_API_KEY", "key")
     args = parse("train", "--dataset", "alfworld", "--method", "grpo", "--student", "student")
     _require_common(args)
     command, _ = _build_command(args, 0)
-    assert "algorithm.zero_variance_advantage=true" in command
+    assert "algorithm.compute_mean_std_cross_steps=true" in command
+    assert "algorithm.zero_variance_advantage=true" not in command
+
+
+def test_managed_protocol_pins_the_three_caliber_flags():
+    # These three are one protocol unit and were measured together on WebShop
+    # 1.5B (0.619 eval success) against the previous caliber (0.495).  They must
+    # not drift apart silently.
+    assert "algorithm.compute_mean_std_cross_steps=true" in BASE_OVERRIDES
+    assert "actor_rollout_ref.rollout.multi_turn.enable=false" in BASE_OVERRIDES
+    for profile in DATASET_PROFILES.values():
+        assert (
+            "actor_rollout_ref.rollout.reuse_weights_across_turns=false"
+            in profile.train_overrides
+        )
 
 
 def test_grpo_opd_train_command_disables_actor_kl(monkeypatch):
@@ -579,7 +594,7 @@ def test_train_uses_legacy_8gpu_params(monkeypatch):
     assert "actor_rollout_ref.rollout.gpu_memory_utilization=0.6" in command
     assert "actor_rollout_ref.rollout.enforce_eager=false" in command
     assert "actor_rollout_ref.rollout.free_cache_engine=false" in command
-    assert "actor_rollout_ref.rollout.reuse_weights_across_turns=true" in command
+    assert "actor_rollout_ref.rollout.reuse_weights_across_turns=false" in command
     assert "actor_rollout_ref.ref.fsdp_config.param_offload=true" in command
     assert "algorithm.gamma=0.95" in command
     assert "env.alfworld.eval_dataset=eval_out_of_distribution" in command
@@ -626,7 +641,7 @@ def test_webshop_train_uses_legacy_canonical_params(monkeypatch):
     assert "actor_rollout_ref.rollout.gpu_memory_utilization=0.45" in command
     assert "actor_rollout_ref.rollout.enforce_eager=false" in command
     assert "actor_rollout_ref.rollout.free_cache_engine=false" in command
-    assert "actor_rollout_ref.rollout.reuse_weights_across_turns=true" in command
+    assert "actor_rollout_ref.rollout.reuse_weights_across_turns=false" in command
     assert "actor_rollout_ref.ref.fsdp_config.param_offload=true" in command
     assert "env.webshop.use_small=true" in command
     assert "env.webshop.human_goals=false" in command
@@ -656,7 +671,7 @@ def test_sciworld_train_uses_rlvmr_reference_params(monkeypatch):
     assert "actor_rollout_ref.rollout.gpu_memory_utilization=0.5" in command
     assert "actor_rollout_ref.rollout.enforce_eager=false" in command
     assert "actor_rollout_ref.rollout.free_cache_engine=false" in command
-    assert "actor_rollout_ref.rollout.reuse_weights_across_turns=true" in command
+    assert "actor_rollout_ref.rollout.reuse_weights_across_turns=false" in command
     assert "actor_rollout_ref.ref.fsdp_config.param_offload=true" in command
     # RLVMR's run_sciworld.sh values. The inherited 4096/512 measurably bound: at the
     # real max_steps=30 the probe logged response_length/max exactly 512.0 with

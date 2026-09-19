@@ -106,6 +106,38 @@ huggingface-cli download Ricardo-H/sciworld-teacher-1p5b-grpo-step150 \
 These are already merged to HF format and can be passed straight to `--teacher`,
 or to `--student`/`--checkpoint` for evaluation.
 
+## Protocol caliber
+
+Training and evaluation run under one fixed caliber, set by the runner rather
+than by each launcher, so a `--method` change is the only difference between two
+runs. Three flags form a single measured unit — changing one changes the
+protocol:
+
+| Flag | Value | Why |
+| --- | --- | --- |
+| `algorithm.compute_mean_std_cross_steps` | `true` | Group mean/std are taken over every flattened row, so no row is normalized against statistics it is not part of. With `false`, a later-turn row outside the population divides by a group std of ~0 and the advantage explodes to ±1e5. |
+| `actor_rollout_ref.rollout.multi_turn.enable` | `false` | Inert on this stack — the agent-system rollout drives its own turns, and `loss_mask` is materialized from `response_mask`, so both mask branches are the same tensor. Pinned explicitly to the caliber's value rather than left at a config default. |
+| `actor_rollout_ref.rollout.reuse_weights_across_turns` | `false` | Each environment turn syncs FSDP→vLLM. `true` syncs once per rollout phase; the per-turn path also re-seeds the engine's CUDA RNG, so the sampling stream differs and this is not a free throughput knob. |
+
+Measured end-to-end on WebShop 1.5B, same seed and batch, 5 environment seeds ×
+1 rollout seed: **0.619** eval success on one GPU with the values above, against
+**0.495** for `cross_steps=true` + `multi_turn.enable=true` +
+`reuse_weights_across_turns=true`, and **0.644** for the original 8-GPU
+reference. The runner applies these defaults to every method and dataset; a run
+that needs the old caliber can still pass the overrides explicitly.
+
+A caveat on that 0.619-vs-0.495 pair: those two runs differ in `multi_turn.enable`
+and `reuse_weights_across_turns`, but `multi_turn.enable` is inert here, so
+`reuse_weights_across_turns` is the only mechanical difference that survives
+inspection. The gap has not been attributed to a mechanism beyond the RNG-stream
+change noted above, so treat 0.619 as the measured outcome of this caliber rather
+than as an explained effect.
+
+`grpo` is plain GRPO. It carries no zero-variance advantage guard: that guard
+existed to patch the `cross_steps=false` blowup, which `cross_steps=true`
+removes structurally, so the guard would only ever fire on an empty population.
+See [docs/method_provenance.md](docs/method_provenance.md) for the derivation.
+
 ## Evaluation
 
 Evaluation takes **merged HF checkpoints only** and needs no training run first —

@@ -170,7 +170,17 @@ ALF_TRAIN_OVERRIDES: tuple[str, ...] = (
     "actor_rollout_ref.rollout.gpu_memory_utilization=0.6",
     "actor_rollout_ref.rollout.enforce_eager=false",
     "actor_rollout_ref.rollout.free_cache_engine=false",
-    "actor_rollout_ref.rollout.reuse_weights_across_turns=true",
+    # Off: one FSDP->vLLM weight sync per environment turn rather than one per
+    # rollout phase.  Weights do not change within a rollout phase, so this is
+    # redundant work on its face -- but it is NOT established to be merely a
+    # speed knob.  The per-turn path re-enters the sharding manager, which
+    # re-seeds the engine's CUDA RNG from the per-dp-rank generator every time
+    # (fsdp_vllm.py:213), so the sampling stream differs between the two
+    # settings.  The WebShop 1.5B runs that differ ONLY in this flag and
+    # ``multi_turn.enable`` scored 0.619 and 0.495 at the same seed and batch;
+    # since ``multi_turn.enable`` is inert on this stack, this flag is the only
+    # remaining mechanical difference.  Treat it as part of the protocol.
+    "actor_rollout_ref.rollout.reuse_weights_across_turns=false",
     "algorithm.gamma=0.95",
     "env.alfworld.eval_dataset=eval_out_of_distribution",
 )
@@ -193,7 +203,9 @@ WEB_TRAIN_OVERRIDES: tuple[str, ...] = (
     "actor_rollout_ref.rollout.gpu_memory_utilization=0.45",
     "actor_rollout_ref.rollout.enforce_eager=false",
     "actor_rollout_ref.rollout.free_cache_engine=false",
-    "actor_rollout_ref.rollout.reuse_weights_across_turns=true",
+    # Off -- see the ALFWorld profile's note.  This is the WebShop run the 0.619
+    # caliber was measured on.
+    "actor_rollout_ref.rollout.reuse_weights_across_turns=false",
     "env.webshop.use_small=true",
     "env.webshop.human_goals=false",
 )
@@ -233,7 +245,8 @@ SCIWORLD_TRAIN_OVERRIDES: tuple[str, ...] = (
     "actor_rollout_ref.rollout.gpu_memory_utilization=0.5",
     "actor_rollout_ref.rollout.enforce_eager=false",
     "actor_rollout_ref.rollout.free_cache_engine=false",
-    "actor_rollout_ref.rollout.reuse_weights_across_turns=true",
+    # Off -- see the ALFWorld profile's note.
+    "actor_rollout_ref.rollout.reuse_weights_across_turns=false",
     # Every ScienceWorld worker owns a JVM, and there are train_batch_size *
     # group_size of them plus val_batch_size more.  0.2 is RLVMR's default; the
     # CLI base default of 0.1 under-reserves and 0.5 would ask for 128 CPUs.

@@ -72,14 +72,29 @@ from gtl_runner.paths import (  # noqa: E402
 # dataset, so they are universal here rather than duplicated per profile.
 BASE_OVERRIDES: tuple[str, ...] = (
     "algorithm.adv_estimator=grpo",
-    # Managed multi-turn runs use one group-baseline contribution per trajectory.
-    # User overrides remain last-wins for reproducing legacy cross-step runs.
-    "algorithm.compute_mean_std_cross_steps=false",
+    # Cross-step group statistics: the mean/std population covers EVERY flattened
+    # row, so no row is normalized against statistics it is not part of.  With
+    # ``false`` the population is de-duplicated to one row per (uid, traj_uid)
+    # while normalization still runs over all rows (core_algos.py), so a
+    # later-turn row outside the population divides by a group std of ~0 and the
+    # advantage explodes to +-1e5 (measured: the -0.1 invalid-action penalty
+    # billed per row gives (-0.1 - 0) / 1e-6 = -1e5).  ``true`` is the measured
+    # better caliber on WebShop 1.5B, single GPU: eval success 0.619 against
+    # 0.495 for the equivalent cross_steps=false run, and 0.619 nearly matches
+    # the 8-GPU reference at 0.644.  ``false`` remains reachable as a user
+    # override for reproducing pre-2026-09-19 runs.
+    "algorithm.compute_mean_std_cross_steps=true",
     "data.filter_overlong_prompts=true",
     "data.truncation=left",
     "data.return_raw_chat=true",
     "+data.apply_chat_template_kwargs.enable_thinking=false",
-    "actor_rollout_ref.rollout.multi_turn.enable=true",
+    # The agent-system rollout drives every turn itself and never emits
+    # ``loss_mask``; verl materializes it from ``response_mask``, so the two
+    # branches of the advantage/loss mask are the same tensor here and this flag
+    # is inert on this stack.  It is set to the measured caliber's value anyway:
+    # the 0.619 run used ``false``, and a protocol unit should be pinned
+    # explicitly rather than left at a config default that might drift.
+    "actor_rollout_ref.rollout.multi_turn.enable=false",
     "actor_rollout_ref.actor.optim.lr=1e-6",
     "actor_rollout_ref.model.use_remove_padding=true",
     "actor_rollout_ref.model.enable_gradient_checkpointing=true",

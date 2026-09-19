@@ -34,36 +34,50 @@ method except `grpo` requires `--teacher`.
 ## `grpo`
 
 veRL's `main_ppo` GRPO path, used as the no-teacher baseline and to train the
-teachers. `--method grpo` also carries `algorithm.zero_variance_advantage=true`.
+teachers. Plain GRPO: the actor KL penalty to the frozen reference is its
+identity, and it carries no numerical guard.
 
-GRPO computes `adv = (score − group_mean) / (group_std + 1e-6)`. When a group
-near-totally fails a task its reward std collapses to ~0, and any per-token
-penalty (the −0.1 invalid-action penalty) becomes `−0.1 / 1e-6 = −100000`. The
-flag sets the advantage to **0** for any group whose std < 1e-4 — a
-zero-variance group carries no learnable relative signal, so 0 is the correct
-std→0 limit, not a ±1e5 artifact of epsilon. The divide-by-std normalization is
-untouched for every non-degenerate group, as is the actor KL-to-reference
-identity, so this is not Dr.GRPO (arXiv:2503.20783), which removes the
-divide-by-std entirely.
+GRPO computes `adv = (score − group_mean) / (group_std + 1e-6)`. The failure
+mode that used to motivate a guard is that a group whose reward std collapses to
+~0 turns any per-token penalty (the −0.1 invalid-action penalty) into
+`−0.1 / 1e-6 = −100000`. The guard patched that symptom by setting the advantage
+to **0** for any group whose std < 1e-4.
 
-This is not a weak-base edge case. `BASE_OVERRIDES` sets
-`algorithm.compute_mean_std_cross_steps=false`, so the group mean/std are
-computed over the de-duplicated population (the first turn of each trajectory)
-while the normalization is applied to all flattened turns; the invalid-action
-penalty is billed per row, so a later-turn row outside the statistics population
-gets `(−0.1 − 0) / 1e-6 = −1e5` and `grad_clip=1.0` then compresses the real
-policy gradient by orders of magnitude. Same-model, same-seed A/B on
-qwen2.5-1.5b-instruct / ALFWorld / seed 1:
+`BASE_OVERRIDES` now removes the cause instead, by setting
+`algorithm.compute_mean_std_cross_steps=true`. With cross-steps `false` the group
+mean/std are computed over the de-duplicated population (the first turn of each
+trajectory) while the normalization is applied to all flattened turns, so a
+later-turn row outside the statistics population divides by a std of ~0 — and the
+invalid-action penalty is billed per row, giving `(−0.1 − 0) / 1e-6 = −1e5`, after
+which `grad_clip=1.0` compresses the real policy gradient by orders of magnitude.
+With cross-steps `true` every normalized row is part of its group's statistics, so
+no such row exists and the blowup cannot occur. The guard therefore has nothing
+left to guard and is not applied; keep `grpo` plain.
 
-| | unguarded | guarded (current `grpo`) |
+Measured on qwen2.5-1.5b-instruct / ALFWorld / seed 1, same model and seed, the
+guard's effect on the degenerate case was:
+
+| | unguarded | guarded |
 |---|---|---|
 | `critic/advantages/min` | −100000 (10/10 steps) | −2.475 (0 blowups) |
 | `actor/grad_norm` | 772 – 20610 | 0.61 – 1.57 |
 | `timing_s/step` | ~250 s | ~133 s |
 
+With cross-steps enabled those two columns are expected to coincide, since the
+guard only ever fired on groups whose std < 1e-4 — a population cross-steps makes
+structurally empty.
+
+The three-flag caliber was measured end-to-end on WebShop 1.5B (5 environment
+seeds, 1 rollout seed): `cross_steps=true` + `multi_turn.enable=false` +
+`reuse_weights_across_turns=false` scores 0.619 eval success on a single GPU,
+against 0.495 for the `cross_steps=true` + `multi_turn.enable=true` +
+`reuse=true` variant at the same seed, and 0.644 for the original 8-GPU
+reference caliber. These three are one protocol unit — see
+`BASE_OVERRIDES` and the per-dataset `train_overrides`, and
+`tests/trainer/test_gtl_runner.py::test_managed_protocol_pins_the_three_caliber_flags`.
+
 ScienceWorld sets `use_invalid_action_penalty=false`, so the trigger condition
-cannot occur there and the flag is a no-op — the numbers stay comparable to
-RLVMR Table 1.
+cannot occur there at all — the numbers stay comparable to RLVMR Table 1.
 
 ## `grpo_opd` — fixed-weight advantage-space GRPO + OPD
 
