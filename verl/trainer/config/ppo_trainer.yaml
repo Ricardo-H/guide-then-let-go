@@ -35,7 +35,7 @@ actor_rollout_ref:
     enable_activation_offload: False
     use_remove_padding: False
     # Force a specific attention backend for the actor/ref HF model (e.g. sdpa for models
-    # whose head_dim exceeds the installed flash-attn build's limit, such as gemma4).
+    # whose head_dim exceeds the installed flash-attn build's limit).
     # null = auto-detect (flash_attention_2 if flash_attn importable, else sdpa).
     attn_implementation: null
     lora_rank: 0  # Set to positive value to enable LoRA (e.g., 32)
@@ -322,11 +322,6 @@ env:
     n: 1 # the group number of envs (for GRPO and GiGPO).
   alfworld:
     eval_dataset: eval_in_distribution
-  search:
-    log_requests: false
-    search_url: "http://127.0.0.1:8000/retrieve" # also support multiple urls: ["http://127.0.0.1:8000/retrieve", "http://127.0.0.1:8001/retrieve"]
-    topk: 3
-    timeout: 60
   sokoban:
     dim_room: [6, 6]
     num_boxes: 1

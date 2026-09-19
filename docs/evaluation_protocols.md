@@ -2,11 +2,8 @@
 
 This document defines the canonical task profiles and evaluation protocols for
 this release and states, per task, whether it is actually supported by the
-managed runtime. The paper reports three tasks, with ScienceWorld added as a
-generalization check. ALFWorld and WebShop are
-runtime-verified; Search-QA source, assets, CLI integration, real retrieval,
-real environment episode, and one-step GPU train/checkpoint/merge smoke are
-verified, while formal teacher completion and managed evaluation remain pending.
+managed runtime. The paper reports three tasks: ALFWorld, WebShop and
+ScienceWorld.
 
 ## Task support summary
 
@@ -14,13 +11,7 @@ verified, while formal teacher completion and managed evaluation remain pending.
 |---|---|:--:|---|
 | ALFWorld | `agent_system/environments/env_package/alfworld` | Yes | **Supported / verified** |
 | WebShop | `agent_system/environments/env_package/webshop` | Yes | **Supported / verified** |
-| Search-QA | `agent_system/environments/env_package/search` | Yes | **Runtime smoke verified; formal training/evaluation pending** |
 | ScienceWorld | `agent_system/environments/env_package/sciworld` | Yes | **1.5B and 7B GRPO teachers trained to step 150, `p_T` measured and registered; managed evaluation running under the RLVMR caliber** |
-
-Search-QA may be selected with `--dataset search` for command generation. An
-executed run additionally requires the Search-R1 parquet files, E5 corpus/index
-and model, and a healthy retriever at `SEARCH_URL`; strict preflight rejects a
-run when these are absent.
 
 ## What the error bars measure — read before comparing across tasks
 
@@ -31,7 +22,6 @@ things, and the tasks do not agree on which one to sweep**:
 | Task | Swept | Pinned | Therefore the `±` measures |
 |---|---|---|---|
 | ALFWorld | rollout seed `0,1,2` | `env.seed=0` | generation sampling only |
-| Search-QA | rollout seed `0,1,2` | `env.seed=0` | generation sampling only |
 | WebShop | env seed `0,1,2` or `0..4` | rollout seed `0` | task sampling only |
 | ScienceWorld | rollout seed `0,1,2` | `env.seed=0`, task list pinned by `rlvmr_val_pass` | generation sampling on a fixed exam |
 
@@ -99,56 +89,6 @@ single-task claim should say which axis it swept. Widening a task's grid is chea
     --wandb offline --execute
   ```
 
-## Search-QA — runtime smoke verified; formal protocol completion pending
-
-- **Environment source:** the complete Search package, including the vendored
-  SkyRL-Gym subset, was selectively imported from ATOD upstream commit
-  `5843790`. Its core `envs.py` and `projection.py` match the proven OPID copies.
-- **Managed profile:** `env_name=search`, `max_steps=4`, history length 4,
-  prompt/response lengths 4096/512, train batch 128, training-time validation
-  batch 512, `train.parquet`, the paper launchers' separately prepared
-  `test_2048.parquet`, and top-k 3. The exact construction of `test_2048` is not
-  encoded in the retained preprocessing helper and must be recovered before
-  formal evaluation; the runner intentionally does not invent a sampling rule.
-  These settings are frozen
-  from `examples/atod_trainer/run_search_atod_qwen3_*.sh`, rather
-  than inferred from ALFWorld or WebShop.
-- **Action/reward contract:** `<search>...</search>` returns an
-  `<information>...</information>` observation; `<answer>...</answer>` ends the
-  episode and uses the inherited normalized exact-match reward.
-- **Retriever contract:** single-query POST `/retrieve` with `query`, `topk`,
-  and optional `return_scores`; the response must contain list-valued `result`.
-  The canonical dense stack is `intfloat/e5-base-v2`, `e5_Flat.index`,
-  `wiki-18.jsonl`, and top-k 3.
-- **Current verification:** source imports, projection, answer normalization,
-  reward, mocked and real search→answer episodes, a real E5/FAISS-GPU query,
-  one-step GPU GRPO, checkpoint save/load, FSDP-to-HF merge, and merged-model
-  loading pass. The recovered site assets include the original 2,048-row
-  evaluation artifact used by the existing GTL deployment. Three formal GRPO
-  teacher runs are in progress; final checkpoints and managed evaluation cells
-  remain pending.
-- **Evaluation grid:** the runner intentionally defaults to one provisional
-  cell (`env_seed=0`, `rollout_seed=0`) until the actual GTL Search sampling
-  semantics are validated. Do not present this as a formal multi-seed protocol.
-
-Managed dry-run entry points are:
-
-```bash
-scripts/gtl/train_search.sh --method grpo_opd \
-  --student /path/to/student --teacher /path/to/teacher
-scripts/gtl/eval_search.sh --method prompt_only \
-  --student /path/to/base-model --checkpoint /path/to/merged-hf
-```
-
-An executed run must first pass `scripts/gtl/setup_envs.sh search` and retriever
-health preflight. `scripts/gtl/with_search_retriever.sh` is the managed
-lifecycle wrapper: it starts one retriever, records its PID/argv/URL/log under
-`logs/search-retriever/`, waits for a schema-valid response, runs the supplied
-train/eval command, and terminates only the process it started. The site also
-supports separately scoped persistent retrievers for isolated formal jobs.
-Until the formal runs, final merges, and evaluation cells complete, describe
-Search-QA as **runtime-smoke verified, not formally evaluated**.
-
 ## ScienceWorld — environment smoke verified; not trained
 
 - **Source:** `agent_system/environments/env_package/sciworld`. Upstream is **RLVMR**
@@ -156,7 +96,7 @@ Search-QA as **runtime-smoke verified, not formally evaluated**.
   OPID's `sciworld` package is a byte-identical vendoring of RLVMR's, verified file by
   file. Rewritten here onto verl-agent's Ray actor pattern. It is
   **not** a verl-agent environment package — verl-agent and SkillRL
-  ship only alfworld/appworld/gym_cards/search/sokoban/webshop. Provenance and the
+  ship only alfworld/appworld/gym_cards/sokoban/webshop. Provenance and the
   itemised diff against RLVMR are in
   `agent_system/environments/env_package/SOURCE.md`.
 - **Simulator:** the `scienceworld==1.2.3` wheel, which bundles its own

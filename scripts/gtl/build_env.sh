@@ -7,26 +7,14 @@ ENV_NAME=${1:-}
 FORCE=${FORCE:-0}
 
 case "${ENV_NAME}" in
-  gtl|alfworld|webshop|search)
+  gtl|alfworld|webshop|sciworld)
     prefix="${ROOT}/conda-envs/alfworld"
     requirements="${ROOT}/scripts/gtl/requirements-qwen-cu128.txt"
     python_version=3.12.12
     install_profile=gtl
     ;;
-  gemma4)
-    prefix="${ROOT}/conda-envs/search-qa/gemma4"
-    requirements="${ROOT}/scripts/gtl/requirements-gemma4-cu129.txt"
-    python_version=3.12
-    install_profile=gemma4
-    ;;
-  search-retriever)
-    prefix="${ROOT}/conda-envs/search-qa/retriever"
-    requirements="${ROOT}/scripts/gtl/requirements-search-retriever-cu12.txt"
-    python_version=3.10
-    install_profile=search-retriever
-    ;;
   *)
-    printf 'usage: %s {alfworld|webshop|search|gtl|gemma4|search-retriever}\n' "$0" >&2
+    printf 'usage: %s {gtl|alfworld|webshop|sciworld}\n' "$0" >&2
     exit 2
     ;;
 esac
@@ -47,29 +35,9 @@ if [[ "${install_profile}" == gtl ]]; then
   wheels="${ROOT}/cache/wheels/torch-cu128"
   PIP_CACHE_DIR="${ROOT}/cache/pip" "${prefix}/bin/python" -m pip install \
     --no-index --find-links "${wheels}" 'torch==2.8.0+cu128'
-elif [[ "${install_profile}" == gemma4 ]]; then
-  uv_bin="${UV_BIN:-$(command -v uv || true)}"
-  test -x "${uv_bin}" || { printf 'uv is required to install the cu129 Gemma stack\n' >&2; exit 1; }
-  "${uv_bin}" pip install --python "${prefix}/bin/python" \
-    torch==2.11.0 torchvision==0.26.0 torchaudio==2.11.0 \
-    --index https://download.pytorch.org/whl/cu129
 fi
 PIP_CACHE_DIR="${ROOT}/cache/pip" "${prefix}/bin/python" -m pip install -r "${requirements}"
-if [[ "${install_profile}" == search-retriever ]]; then
-  faiss_wheel="${ROOT}/cache/wheels/faiss-h200/faiss_gpu_cu12-1.14.1.post1-cp310-cp310-manylinux_2_17_x86_64.whl"
-  if [[ -f "${faiss_wheel}" ]]; then
-    "${prefix}/bin/python" -m pip install --force-reinstall --no-deps "${faiss_wheel}"
-    runtime_source="${ROOT}/conda-envs/_archive/search-retriever.external-link-20260908/lib"
-    for library in libfaiss.so libmkl_intel_lp64.so.2 libmkl_gnu_thread.so.2 libmkl_core.so.2; do
-      if [[ ! -f "${prefix}/lib/${library}" && -f "${runtime_source}/${library}" ]]; then
-        cp "${runtime_source}/${library}" "${prefix}/lib/${library}"
-      fi
-    done
-  fi
-fi
-if [[ "${install_profile}" != search-retriever ]]; then
-  "${prefix}/bin/python" -m pip install --no-deps -e "${ROOT}"
-fi
+"${prefix}/bin/python" -m pip install --no-deps -e "${ROOT}"
 
 freeze="${ROOT}/logs/environment/${ENV_NAME}-freeze.txt"
 mkdir -p "$(dirname "${freeze}")"
@@ -78,12 +46,6 @@ mkdir -p "$(dirname "${freeze}")"
 case "${install_profile}" in
   gtl)
     "${prefix}/bin/python" -c 'import ray, torch, transformers, vllm; print(torch.__version__, transformers.__version__, vllm.__version__, ray.__version__)'
-    ;;
-  gemma4)
-    "${prefix}/bin/python" -c 'import ray, torch, transformers; print(torch.__version__, transformers.__version__, ray.__version__)'
-    ;;
-  search-retriever)
-    "${prefix}/bin/python" -c 'import faiss, fastapi, torch, transformers, uvicorn; print(torch.__version__, transformers.__version__)'
     ;;
 esac
 

@@ -158,10 +158,10 @@ def test_train_size_must_be_divisible_by_gpus():
 
 def test_dataset_default_train_size_is_validated():
     args = parse(
-        "train", "--dataset", "search", "--method", "grpo", "--student", "student",
+        "train", "--dataset", "alfworld", "--method", "grpo", "--student", "student",
         "--gpus", "3",
     )
-    with pytest.raises(ValueError, match=r"--train-size \(128\)"):
+    with pytest.raises(ValueError, match=r"--train-size \(16\)"):
         _require_common(args)
 
 
@@ -368,10 +368,10 @@ def test_eval_command_sets_distinct_env_and_rollout_seed(monkeypatch):
 
 
 def test_canonical_wandb_projects_are_pinned():
-    """Golden: the six wandb projects every managed run may write to.
+    """Golden: every wandb project a managed run may write to.
 
     Project names drifted twice before this test existed -- ``atod_alfworld`` vs a
-    bare ``alfworld``, ``search-qa`` vs ``atod_search`` -- and the 2026-09-17
+    bare ``alfworld`` -- and the 2026-09-17
     audit found 139 runs scattered over five projects with 108 of them filed
     against a name their own config did not declare.  Changing a name here means
     the existing history no longer accumulates, so it must be a deliberate edit
@@ -380,13 +380,11 @@ def test_canonical_wandb_projects_are_pinned():
     assert {d: p.project for d, p in DATASET_PROFILES.items()} == {
         "alfworld": "opd2_alfworld",
         "webshop": "opd2_webshop",
-        "search": "opd2_search",
         "sciworld": "opd2_sciworld",
     }
     assert {p.eval_project for p in DATASET_PROFILES.values()} == {
         "opd2_alfworld_eval",
         "opd2_webshop_eval",
-        "opd2_search_eval",
         "opd2_sciworld_eval",
     }
 
@@ -763,88 +761,6 @@ def test_webshop_train_max_response_length_1024(monkeypatch):
     assert "data.max_response_length=1024" in command
 
 
-def test_search_profile_matches_paper_runtime(monkeypatch):
-    monkeypatch.setenv("WANDB_API_KEY", "key")
-    args = parse(
-        "train", "--dataset", "search", "--method", "global-2", "--student", "student",
-        "--teacher", SEARCH_1P5B_TEACHER,
-    )
-    command, manifest = _build_command(args, 0)
-    assert "data.train_files=" + str(GTL_ROOT / "data/searchR1_processed_direct/train.parquet") in command
-    assert "data.val_files=" + str(GTL_ROOT / "data/searchR1_processed_direct/test_2048.parquet") in command
-    assert "data.train_batch_size=128" in command
-    assert "data.val_batch_size=512" in command
-    assert "data.max_prompt_length=4096" in command
-    assert "data.max_response_length=512" in command
-    assert "env.env_name=search" in command
-    assert "env.max_steps=4" in command
-    assert "env.history_length=4" in command
-    assert "actor_rollout_ref.actor.ppo_mini_batch_size=256" in command
-    assert "actor_rollout_ref.actor.ppo_micro_batch_size_per_gpu=16" in command
-    assert "actor_rollout_ref.rollout.gpu_memory_utilization=0.5" in command
-    assert "actor_rollout_ref.actor.invalid_action_penalty_coef=0.01" in command
-    assert "actor_rollout_ref.actor.optim.lr_warmup_steps_ratio=0.1" in command
-    assert "env.search.topk=3" in command
-    assert "trainer.save_freq=150" in command
-    assert "trainer.test_freq=15" in command
-    assert "trainer.total_training_steps=150" in command
-    assert "+algorithm.gtl.enable=true" in command
-    resolved = manifest["resolved_config"]
-    assert resolved["dataset_profile"]["val_file"] == "test_2048.parquet"
-    assert resolved["cli"]["train_size"] == 128
-    assert resolved["cli"]["val_size"] == 512
-
-
-def test_search_grpo_matches_teacher_launcher_contract(monkeypatch):
-    monkeypatch.setenv("WANDB_API_KEY", "key")
-    args = parse("train", "--dataset", "search", "--method", "grpo", "--student", "student")
-    command, manifest = _build_command(args, 0)
-    assert "algorithm.compute_mean_std_cross_steps=false" in command
-    assert "actor_rollout_ref.actor.use_kl_loss=true" in command
-    assert "actor_rollout_ref.actor.kl_loss_type=low_var_kl" in command
-    assert command.count("actor_rollout_ref.actor.kl_loss_coef=0.001") == 1
-    assert command.index("actor_rollout_ref.actor.kl_loss_coef=0.001") > command.index(
-        "actor_rollout_ref.actor.kl_loss_coef=0.01"
-    )
-    assert "trainer.total_training_steps=150" in command
-    assert manifest["resolved_config"]["dataset_profile"]["total_training_steps"] == 150
-
-
-def test_search_cli_overrides_still_win_paper_defaults(monkeypatch):
-    monkeypatch.setenv("WANDB_API_KEY", "key")
-    args = parse(
-        "train", "--dataset", "search", "--method", "grpo", "--student", "student",
-        "--save-freq", "2", "--test-freq", "1", "trainer.total_training_steps=2",
-        "algorithm.compute_mean_std_cross_steps=true",
-    )
-    command, _ = _build_command(args, 0)
-    assert "trainer.save_freq=2" in command
-    assert "trainer.test_freq=1" in command
-    assert command[-2:] == [
-        "trainer.total_training_steps=2",
-        "algorithm.compute_mean_std_cross_steps=true",
-    ]
-def test_search_url_env_and_user_override_use_one_resolver(monkeypatch):
-    monkeypatch.setenv("WANDB_API_KEY", "key")
-    monkeypatch.setenv("SEARCH_URL", "http://retriever.internal:9000/retrieve")
-    args = parse(
-        "train", "--dataset", "search", "--method", "grpo", "--student", "student",
-        "env.search.search_url=http://explicit:7000/retrieve",
-    )
-    command, _ = _build_command(args, 0)
-    assert command.count("env.search.search_url=http://explicit:7000/retrieve") == 2
-    assert "env.search.search_url=http://retriever.internal:9000/retrieve" not in command
-    assert command[-1] == "env.search.search_url=http://explicit:7000/retrieve"
-
-
-def test_search_eval_grid_stays_single_cell_until_validated():
-    grid = _eval_grid(parse(
-        "eval", "--dataset", "search", "--method", "grpo", "--student", "s",
-        "--checkpoint", "/tmp/gtl-fixtures/checkpoints/m",
-    ), get_profile("search"))
-    assert grid == [(0, 0, "default")]
-
-
 def test_user_hydra_override_takes_precedence():
     args = parse(
         "train", "--dataset", "alfworld", "--method", "grpo", "--student", "student",
@@ -949,7 +865,7 @@ def test_require_asset_rejects_external_symlink(tmp_path):
     link = root / "train.parquet"
     link.symlink_to(external)
     with pytest.raises(ValueError, match="resolves outside GTL_ROOT"):
-        require_asset(link, root, "Search train data")
+        require_asset(link, root, "train data")
 
 
 def test_require_asset_allows_explicit_external_symlink(tmp_path, capsys):
@@ -959,7 +875,7 @@ def test_require_asset_allows_explicit_external_symlink(tmp_path, capsys):
     external.write_text("data")
     link = root / "train.parquet"
     link.symlink_to(external)
-    require_asset(link, root, "Search train data", allow_external=True)
+    require_asset(link, root, "train data", allow_external=True)
     assert "explicit external asset" in capsys.readouterr().err
 
 
@@ -1239,25 +1155,12 @@ WS3B_TEACHER = (
     "/tmp/gtl-legacy/ckpt/webshop/"
     "ws_q25_3b_grpo_teacher750_r1024_g8_ms15_s0_v1/hf/global_step_150"
 )
-# Both Search teachers are verl checkpoints, so both end in the same three
-# generic segments and share the basename `huggingface`.
-SEARCH_1P5B_TEACHER = (
-    "checkpoints/search/grpo/qwen2.5-1.5b-instruct/teacher-none/"
-    "formal-seed0-20260908b-1p5b-300/global_step_150/actor/huggingface"
-)
-SEARCH_3B_TEACHER = (
-    "checkpoints/search/grpo/qwen2.5-3b-instruct/teacher-none/"
-    "formal-seed0-20260908b-3b-300/global_step_150/actor/huggingface"
-)
-
 #: Every teacher a managed GTL run may resolve, with its measured p_T.
 MEASURED_TEACHERS = [
     ("alfworld", ALF_TEACHER, 0.70625),
     ("alfworld", "/tmp/gtl-legacy/artifacts/teachers/q25_3b_grpo_step150", 0.74375),
     ("webshop", WS_TEACHER, 0.603125),
     ("webshop", WS3B_TEACHER, 0.5859375),
-    ("search", SEARCH_1P5B_TEACHER, 0.14375),
-    ("search", SEARCH_3B_TEACHER, 0.4607421875),
 ]
 
 GTL_METHODS = sorted(
@@ -1326,7 +1229,7 @@ def test_explicit_user_override_wins_and_skips_the_registry(monkeypatch, prefix)
 #
 # verl writes every checkpoint to `<run>/global_step_<n>/actor/huggingface`, so
 # a basename-keyed registry cannot tell two teachers of the same dataset apart:
-# both Search teachers are `.../huggingface`, and the WebShop 3B teacher is
+# the WebShop 1.5B teacher ends in the generic `grpo` and the 3B one in
 # `.../global_step_150`.  Matching segments fixes that but makes a generic key
 # dangerous in the other direction, hence the specificity guard.
 # ---------------------------------------------------------------------------
@@ -1337,14 +1240,6 @@ def test_every_managed_teacher_resolves(dataset, teacher, expected):
     score = teacher_scores.lookup(dataset, teacher)
     assert score is not None, f"{dataset} {teacher} is unregistered"
     assert score.value == expected
-
-
-def test_search_teachers_share_a_basename_but_not_a_score():
-    """The collision this registry's segment matching exists to survive."""
-    assert SEARCH_1P5B_TEACHER.rsplit("/", 1)[-1] == SEARCH_3B_TEACHER.rsplit("/", 1)[-1]
-    small = teacher_scores.lookup("search", SEARCH_1P5B_TEACHER)
-    large = teacher_scores.lookup("search", SEARCH_3B_TEACHER)
-    assert small.value != large.value
 
 
 def test_no_registry_key_is_a_generic_checkpoint_segment():
@@ -1368,11 +1263,9 @@ def test_webshop_3b_teacher_no_longer_needs_a_hand_written_override(monkeypatch)
     assert "+algorithm.gtl.teacher_score=0.5859375" in command
 
 
-def test_search_teachers_no_longer_need_a_hand_written_override(monkeypatch):
-    small = _gtl_train_command(monkeypatch, "search", "global-2", SEARCH_1P5B_TEACHER)
-    large = _gtl_train_command(monkeypatch, "search", "global-2", SEARCH_3B_TEACHER)
-    assert "+algorithm.gtl.teacher_score=0.14375" in small
-    # NOT 0.4285: that is the critic/score/mean caliber the 2026-09-09 Search
-    # GTL runs passed by hand.  The gate consumes episode/success_rate.
-    assert "+algorithm.gtl.teacher_score=0.4607421875" in large
-
+def test_two_teachers_of_one_dataset_resolve_independently():
+    """The collision this registry's segment matching exists to survive."""
+    small = teacher_scores.lookup("webshop", WS_TEACHER)
+    large = teacher_scores.lookup("webshop", WS3B_TEACHER)
+    assert small is not None and large is not None
+    assert small.value != large.value

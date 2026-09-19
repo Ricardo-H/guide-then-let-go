@@ -120,14 +120,3 @@ the registry never hard-codes it; the CLI looks it up in
 Evaluation uses a checkpoint as the inference model and starts one independent
 validation process per cell. The method ID selects the trainer used to construct
 the evaluation command, but no training occurs. See `evaluation_protocols.md`.
-
-## Search-QA
-
-The Search environment (including its vendored SkyRL-Gym subset) was selectively
-imported from the ATOD upstream history at commit `5843790`; its core `envs.py`
-and `projection.py` are byte-identical to the proven OPID copies. Source
-integration and CPU unit tests are complete, and the deployment has passed real
-retrieval, an environment episode, one-step GPU GRPO, checkpoint save,
-FSDP-to-HF merge, and merged-checkpoint load. Formal training and the managed
-evaluation cells are still pending, so Search-QA is **integrated and
-runtime-smoke verified**, not a supported formal result.

@@ -326,15 +326,6 @@ def _paths(
     return ckpt_dir, output_dir, trajectory_dir
 
 
-def _search_url(args: argparse.Namespace) -> str:
-    """Resolve the Search retriever endpoint with Hydra last-wins semantics."""
-    search_url = os.environ.get("SEARCH_URL", "http://127.0.0.1:8000/retrieve")
-    for override in args.override:
-        if override.startswith("env.search.search_url="):
-            search_url = override.split("=", 1)[1].strip("'\"")
-    return search_url
-
-
 def _teacher_score(args: argparse.Namespace) -> float:
     """Measured success rate of this (dataset, teacher) pair.
 
@@ -445,8 +436,6 @@ def _build_command(
         f"+trainer.trajectory_context.split={split or 'train'}",
         f"+trainer.evaluation_output_dir={output_dir}",
     ))
-    if args.dataset == "search":
-        cmd.append(f"env.search.search_url={_search_url(args)}")
     # Dataset legacy 8-GPU overrides (applied for train and eval).
     cmd.extend(profile.train_overrides)
     if args.dataset == "sciworld":
@@ -536,8 +525,6 @@ def _build_command(
         ))
         if profile.total_training_steps is not None:
             cmd.append(f"trainer.total_training_steps={profile.total_training_steps}")
-        if args.dataset == "search" and args.method == "grpo":
-            cmd.append("actor_rollout_ref.actor.kl_loss_coef=0.001")
 
     if wandb_mode == "disabled":
         cmd.append("trainer.logger=['console']")
@@ -713,7 +700,7 @@ def _is_merged_hf_checkpoint(path: Path) -> tuple[bool, str]:
 
 def _preflight(args: argparse.Namespace, method, profile) -> None:
     """Strict preflight filesystem checks before launching a process."""
-    from gtl_runner.assets import external_assets_allowed, inside, require_asset, verify_search_assets
+    from gtl_runner.assets import external_assets_allowed, inside, require_asset
 
     allow_external = external_assets_allowed(args.allow_external_assets)
     if args.command == "eval":
@@ -750,28 +737,6 @@ def _preflight(args: argparse.Namespace, method, profile) -> None:
         if not path.is_file():
             raise ValueError(f"data file missing: {path}")
         require_asset(path, GTL_ROOT, f"{args.dataset} data", allow_external=allow_external)
-    if args.dataset == "search":
-        verify_search_assets(GTL_ROOT, allow_external=allow_external)
-        try:
-            from agent_system.environments.env_package.search import build_search_envs, search_projection  # noqa: F401
-        except ImportError as exc:
-            raise ValueError(f"Search-QA environment package is unavailable: {exc}") from exc
-        search_url = _search_url(args)
-        import urllib.error
-        import urllib.request
-        request = urllib.request.Request(
-            search_url,
-            data=b'{"query":"health check","topk":1,"return_scores":false}',
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-        try:
-            with urllib.request.urlopen(request, timeout=5) as response:
-                payload = json.loads(response.read())
-        except (OSError, urllib.error.URLError, json.JSONDecodeError) as exc:
-            raise ValueError(f"Search-QA retriever is not healthy at {search_url}: {exc}") from exc
-        if not isinstance(payload.get("result"), list):
-            raise ValueError(f"Search-QA retriever returned an invalid schema at {search_url}")
     if args.dataset == "sciworld":
         try:
             from agent_system.environments.env_package.sciworld import build_sciworld_envs, sciworld_projection  # noqa: F401

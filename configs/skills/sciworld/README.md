@@ -1,6 +1,6 @@
 # ScienceWorld skill library
 
-Structural counterpart to `configs/skills/{alfworld,webshop,search}`.
+Structural counterpart to `configs/skills/{alfworld,webshop}`.
 
 **When this content is actually read.** `verl/trainer/main_sod.py` constructs
 `SkillProvider(skills_dir=...)` unconditionally, so `skill_mapping.json` must exist

@@ -747,13 +747,12 @@ class SODRayTrainer(RLSDRayTrainer):
                     import os as _os
                     _out = _os.environ.get("GTL_ROOT") or _os.getcwd()
                     _mp = _os.path.join(
-                        _out, "logs", "search", "_step_metrics",
+                        _out, "logs", "_step_metrics",
                         _os.path.basename(self.config.trainer.default_local_dir) + ".jsonl"
                     )
                     _os.makedirs(_os.path.dirname(_mp), exist_ok=True)
                     _row = {"step": self.global_steps}
-                    for _k in ("episode/success_rate", "episode/nq_success_rate",
-                             "episode/hotpotqa_success_rate", "episode/reward/mean",
+                    for _k in ("episode/success_rate", "episode/reward/mean",
                              "opd/coef", "opd/raw_kl_mean", "opd/grpo_mean",
                              "opd/opd_grpo_ratio", "critic/score/mean", "actor/grad_norm",
                              "gtl/q_applied", "gtl/q_next", "gtl/p_student",

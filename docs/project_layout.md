@@ -10,9 +10,8 @@ packages and git-ignored runtime assets are siblings under one directory.
 <project-root>/
 ├── gtl_runner/          # Managed train/eval CLI -- the supported entry point
 ├── verl/                 # veRL-based trainers, workers, Hydra configuration
-├── agent_system/         # Multi-turn rollout loop and the four task environments
+├── agent_system/         # Multi-turn rollout loop and the three task environments
 ├── gigpo/                # GiGPO core (verl-agent)
-├── services/             # Long-running services (Search-QA retrieval server)
 ├── tools/                # Data-preprocessing utilities
 ├── configs/              # Skill documents + public environment dependency specs
 ├── scripts/              # Environment script and managed train/eval wrappers
@@ -48,8 +47,8 @@ them is relocatable with an environment variable; see `deployment.md`.
 - `scripts/gtl_env.sh` — the single environment script. Defines the runtime
   roots (data, models, checkpoints, evaluations, trajectories, logs, caches,
   Java, W&B) and the per-dataset Conda environment variables (`ALFWORLD_ENV`,
-  `WEBSHOP_ENV`, `SCIWORLD_ENV`, `SEARCH_TRAIN_ENV`, `SEARCH_RETRIEVER_ENV`,
-  `GEMMA4_ENV`). Every value is overridable; `deployment.md` is the reference.
+  `WEBSHOP_ENV`, `SCIWORLD_ENV`). Every value is overridable; `deployment.md`
+  is the reference.
 
   `GTL_ENV` is an **alias** for `ALFWORLD_ENV` and `GTL_WEBSHOP_ENV` an alias
   for `WEBSHOP_ENV` — not separate environments. ALFWorld's rollout and trainer
@@ -57,17 +56,14 @@ them is relocatable with an environment variable; see `deployment.md`.
   `GTL_ENV` at one without it makes training fail in `make_envs()` with
   `ModuleNotFoundError: No module named 'alfworld'`.
 - `scripts/gtl/` — the managed entry points:
-  - `build_env.sh`, `setup_envs.sh`, `setup_search.sh` — build the Conda
-    environments and run read-only dependency/asset checks.
-  - `download_models.py`, `download_search_assets.py` — fetch models and the
-    Search-QA corpus/index.
-  - `train_{alfworld,webshop,sciworld,search}.sh` — training wrappers.
-  - `eval_{alfworld,webshop,sciworld,search}.sh`, `eval_after_train.sh` —
+  - `build_env.sh`, `setup_envs.sh` — build the Conda environments and run
+    read-only dependency/asset checks.
+  - `download_models.py` — fetch the Qwen student/teacher snapshots.
+  - `train_{alfworld,webshop,sciworld}.sh` — training wrappers.
+  - `eval_{alfworld,webshop,sciworld}.sh`, `eval_after_train.sh` —
     evaluation wrappers. `eval_after_train.sh` merges the FSDP checkpoint to HF
     format via `scripts/model_merger.py` first.
   - `teacher_score.py` — measure a teacher's p_T from its own training run.
-  - `with_search_retriever.sh` — wraps a Search-QA command with the retrieval
-    server lifecycle (server code in `services/search_retriever/`).
 
 ## Trainers and workers
 
@@ -99,13 +95,7 @@ method IDs are not part of this release.
     `webshop/webshop/LICENSE.md`).
   - `env_package/sciworld/` — ScienceWorld wrapper; the simulator itself is the
     published `scienceworld` wheel.
-  - `env_package/search/` — Search-QA integration plus the vendored SkyRL-Gym
-    subset under `search/third_party/skyrl_gym/`.
 - `agent_system/memory/`, `agent_system/reward_manager/` — supporting modules.
-
-> Search-QA is integrated and runtime-smoke verified (real retrieval, one-step
-> GPU GRPO, checkpoint save/merge/load), but is not one of the main results.
-> See `evaluation_protocols.md`.
 
 ## Skills and environment specs
 

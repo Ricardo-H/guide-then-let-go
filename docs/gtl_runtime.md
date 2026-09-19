@@ -11,7 +11,7 @@ All durable runtime assets live under `${GTL_ROOT}`; pod-local `/root`, `/code`,
 - `data/alfworld`: ALFWorld PDDL and game files (`ALFWORLD_DATA`)
 - `data/webshop`: downloaded WebShop assets and Lucene index
 - `data/verl-agent/text`: placeholder train/test parquet files used by the agent dataloader
-- `models`: locally managed student and teacher HF-format models; `GTL_STUDENT_MODEL` defaults to `models/Llama-3.2-1B-Instruct` and may be overridden
+- `models`: locally managed student and teacher HF-format models; `GTL_STUDENT_MODEL` defaults to `models/qwen2.5-1.5b-instruct` and may be overridden
 - `checkpoints/<dataset>/<method>/<student>/teacher-<teacher>/seed-<seed>`: training checkpoints
 - `evaluations/...`: evaluation manifests, logs, and trajectories
 - `trajectories/...`: training trajectories
@@ -19,7 +19,6 @@ All durable runtime assets live under `${GTL_ROOT}`; pod-local `/root`, `/code`,
 - `cache`: Hugging Face, pip, and torch extension caches
 - `conda-envs/alfworld`: shared ALFWorld/training environment (`ALFWORLD_ENV`, built by `build_env.sh gtl`)
 - `conda-envs/webshop`: WebShop rollout environment (`WEBSHOP_ENV`)
-- `conda-envs/search-qa/{trainer,retriever,gemma4}`: Search-QA trainer, retrieval service, and the gemma4 profile
 
 Load `scripts/gtl_env.sh` before using an upstream entry point. The four train/eval scripts in `scripts/gtl/` do this automatically and are the supported managed entry points; scripts under `examples/` remain upstream references. `scripts/gtl/setup_envs.sh` is a read-only import smoke by default; set `INSTALL=1` to install the declared dependencies into the persistent environments.
 

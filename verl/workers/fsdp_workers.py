@@ -211,8 +211,8 @@ class ActorRolloutRefWorker(Worker):
 
         # override model kwargs
         # Allow an explicit override via model config (e.g. attn_implementation=sdpa for
-        # models whose head_dim exceeds what the installed flash-attn build supports, such
-        # as gemma4 with head_dim=256). Default (null) keeps the auto-detect behaviour.
+        # models whose head_dim exceeds what the installed flash-attn build supports).
+        # Default (null) keeps the auto-detect behaviour.
         attention_backend = self.config.model.get("attn_implementation", None)
         if attention_backend is None:
             try:

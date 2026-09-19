@@ -63,13 +63,5 @@ subdirectory carries its own license file, that file governs its contents.
   See agent_system/environments/env_package/SOURCE.md for the full provenance
   and a per-item diff.
 
-- Search-R1 -- https://github.com/PeterGriffinJin/Search-R1
-  Parquet dataset schema and retriever protocol for the Search-QA environment.
-
-- SkyRL-Gym
-  A compatible subset is vendored under
-  agent_system/environments/env_package/search/third_party/.
-  See agent_system/environments/env_package/search/third_party/LICENSE.
-
 - SkillRL -- https://github.com/aiming-lab/SkillRL
   Skill-conditioning prompts and mappings under configs/skills/.

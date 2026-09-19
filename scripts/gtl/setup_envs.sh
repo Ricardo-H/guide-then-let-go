@@ -41,9 +41,6 @@ case "${ENV_NAME}" in
     }
     "${GTL_WEBSHOP_ENV}/bin/python" -c 'from agent_system.environments.env_package.webshop import build_webshop_envs, webshop_projection; print("WebShop package OK")'
     ;;
-  search)
-    "${GTL_ROOT}/scripts/gtl/setup_search.sh"
-    ;;
   sciworld)
     if [[ "${INSTALL}" == 1 ]]; then
       "${SCIWORLD_ENV}/bin/pip" install scienceworld==1.2.3
@@ -82,11 +79,10 @@ case "${ENV_NAME}" in
   all)
     "$0" alfworld
     "$0" webshop
-    "$0" search
     "$0" sciworld
     ;;
   *)
-    printf 'usage: %s [alfworld|webshop|search|sciworld|all]\n' "$0" >&2
+    printf 'usage: %s [alfworld|webshop|sciworld|all]\n' "$0" >&2
     exit 2
     ;;
 esac

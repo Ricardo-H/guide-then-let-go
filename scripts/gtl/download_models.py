@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Download the public model snapshots used by formal GTL Search runs."""
+"""Download the public model snapshots used as GTL students and teachers."""
 
 from __future__ import annotations
 
@@ -13,7 +13,6 @@ from pathlib import Path
 MODEL_KEYS = {
     "qwen2.5-1.5b": "qwen2_5_1_5b_instruct",
     "qwen2.5-3b": "qwen2_5_3b_instruct",
-    "gemma-4-e4b": "gemma_4_e4b",
 }
 
 
@@ -28,7 +27,7 @@ def main() -> int:
     from huggingface_hub import snapshot_download
 
     root = args.root.resolve()
-    manifest_path = (args.manifest or root / "scripts" / "gtl" / "assets_search.json").resolve()
+    manifest_path = (args.manifest or root / "scripts" / "gtl" / "assets_models.json").resolve()
     assets = json.loads(manifest_path.read_text(encoding="utf-8"))["assets"]
     cache_dir = Path(os.environ.get("HF_HOME", root / "cache" / "huggingface"))
     selected = MODEL_KEYS if args.model == "all" else {args.model: MODEL_KEYS[args.model]}

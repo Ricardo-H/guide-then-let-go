@@ -229,7 +229,7 @@ def compute_data_metrics(batch: DataProto, use_critic: bool = True) -> Dict[str,
     # [patch 0914] horizon-hit ratio: fraction of trajectories that reach the
     # longest length in the batch (== env max_steps when any trajectory hits the
     # horizon). Dynamic upper bound = batch max, so it adapts to any max_steps
-    # (alf 50, gemma4 40, webshop, ...) without hardcoding. Also add p95 length
+    # (alfworld 50, webshop 15, sciworld 30) without hardcoding. Also add p95 length
     # to surface the long-tail that mean/max hide.
     import numpy as _np
     _ep_lens = batch.non_tensor_batch["episode_lengths"][unique_idx]

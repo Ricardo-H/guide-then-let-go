@@ -59,8 +59,8 @@ from transformers import (
 )
 
 # transformers renamed AutoModelForVision2Seq -> AutoModelForImageTextToText and
-# removed the old alias in 5.x. Support both so this merger works across the
-# qwen (older transformers) and gemma4 (transformers 5.x) environments.
+# removed the old alias in 5.x. Support both so this merger works on
+# transformers 4.x and 5.x alike.
 try:
     from transformers import AutoModelForVision2Seq as _AutoModelForConditionalGeneration
 except ImportError:
@@ -283,7 +283,7 @@ class FSDPModelMerger(BaseModelMerger):
                     raise NotImplementedError("FSDP + TP is not supported yet")
             else:
                 # Non-DTensor entries are replicated across ranks (FSDP stores an
-                # identical copy on every shard), e.g. gemma4's scalar quant buffers
+                # identical copy on every shard), e.g. scalar quantisation buffers
                 # (input_min/max, shape ()) and per-layer layer_scalar (shape (1,)).
                 # They must NOT be concatenated: torch.cat fails on 0-dim tensors and
                 # would silently 8x a (1,)-shaped buffer. Take a single rank's copy.

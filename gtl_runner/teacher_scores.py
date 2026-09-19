@@ -36,19 +36,6 @@ file recomputes ``0.7062`` only because its source log kept three decimals; the
 binding is not a verbatim binding of the runtime value.  We keep the
 three-way-confirmed ``0.70625``, and every entry added since follows that
 precedent.
-
-Search-QA caliber warning
--------------------------
-The Search-QA teacher scores quoted in earlier internal notes (1.5B
-``14.35``, 3B ``42.85``) are ``critic/score/mean`` -- the mean EM *reward*,
-which carries the format penalty -- not ``episode/success_rate``.  On the 1.5B
-teacher the two calibers agree to three decimals; on the 3B teacher they differ
-by 3.2 points (``critic/score/mean`` 0.428479 vs ``episode/success_rate``
-0.4607421875).  This module registers the ``episode/success_rate`` caliber for
-both, so the gate compares like with like.  Note that the 2026-09-09 Search GTL
-runs passed ``0.4285`` as an explicit override: they ran against the *reward*
-caliber and must be compared among themselves, not against runs that resolve
-their p_T from this registry.
 """
 
 from __future__ import annotations
@@ -137,32 +124,6 @@ TEACHER_SCORES: dict[tuple[str, str], TeacherScore] = {
         "paper teacher table. No run.log survives on this node, and no binding "
         "JSON or g49_qdagger_state exists for this teacher.",
     ),
-    ("search", "formal-seed0-20260908b-1p5b-300"): TeacherScore(
-        0.14375,
-        "Search-QA 1.5B teacher (global_step_150 of a 300-step run). Mean "
-        "episode/success_rate over steps 146-150 = 122/155/155/130/174 of 1024 "
-        "= 736/5120; exact float64 values read from the offline W&B transaction "
-        "log wandb/wandb/offline-run-20260908_234828-tq6geql2/run-tq6geql2.wandb "
-        "(the run.log keeps only three decimals). The paper's 14.35 is the "
-        "critic/score/mean caliber for the same steps (0.143512); the two agree "
-        "to three decimals on this teacher. See the module docstring's caliber "
-        "warning. This teacher has a tool-call collapse (~0 tool calls at eval, "
-        "answers from parametric memory), inherited by any variant that "
-        "distills from it with non-negligible weight.",
-    ),
-    ("search", "formal-seed0-20260908b-3b-300"): TeacherScore(
-        0.4607421875,
-        "Search-QA 3B teacher (global_step_150 of a 300-step run). Mean "
-        "episode/success_rate over steps 146-150 = 464/477/499/424/495 of 1024 "
-        "= 2359/5120; exact float64 values read from the offline W&B transaction "
-        "log wandb/wandb/offline-run-20260908_234839-o7zkom0f/run-o7zkom0f.wandb. "
-        "This DIFFERS from the 0.4285 the 2026-09-09 Search GTL runs passed as an "
-        "explicit override by 3.2 points: 0.4285 is critic/score/mean (the EM "
-        "reward, which carries the format penalty), not episode/success_rate. The "
-        "gate consumes episode/success_rate on the student side, so that is the "
-        "caliber registered here; runs that used 0.4285 are comparable among "
-        "themselves only. See the module docstring's caliber warning.",
-    ),
     ("sciworld", "sciworld-teacher-1p5b-grpo-s0-v4"): TeacherScore(
         0.20625,
         "ScienceWorld 1.5B teacher (150-step GRPO, penalty-off RLVMR caliber). "
@@ -224,8 +185,7 @@ def lookup(dataset: str, teacher_path: str | None) -> TeacherScore | None:
     enclosing run directory; matching on segments rather than the basename alone
     is required because verl writes every checkpoint to
     ``<run>/global_step_<n>/actor/huggingface``, so two teachers in the same
-    dataset routinely share a basename (the two Search-QA teachers both end in
-    ``huggingface``).
+    dataset routinely share a basename.
     """
     if not teacher_path:
         return None

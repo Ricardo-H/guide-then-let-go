@@ -31,9 +31,10 @@ PPO_RAY_RUNTIME_ENV = {
         # https://docs.vllm.ai/en/latest/usage/troubleshooting.html?h=nccl_cumem_enable#known-issues
         # https://github.com/vllm-project/vllm/blob/c6b0a7d3ba03ca414be1174e9bd86a97191b7090/vllm/worker/worker_base.py#L445
         "NCCL_CUMEM_ENABLE": "0",
-        # WebShop: gemma4 env's pyserini is Lucene-10; point ray workers at the
-        # Lucene-10 rebuild (the old Lucene-8 default index throws IndexFormatTooOld).
-        # These read os.environ at import time, so they pick up the launcher's values.
+        # WebShop: the Lucene index version must match the pyserini in the
+        # launching environment (a newer index throws IndexFormatTooOld on an
+        # older reader).  These read os.environ at import time, so ray workers
+        # pick up whichever index the launcher selected.
         "WEBSHOP_SEARCH_ENGINE": os.environ.get("WEBSHOP_SEARCH_ENGINE", ""),
         "WEBSHOP_DATA": os.environ.get("WEBSHOP_DATA", ""),
     },

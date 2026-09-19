@@ -7,9 +7,6 @@ export GTL_ROOT="${GTL_ROOT:-${GTL_ROOT}}"
 # for older launchers while managed wrappers use the explicit dataset variables.
 export ALFWORLD_ENV="${ALFWORLD_ENV:-${GTL_ROOT}/conda-envs/alfworld}"
 export WEBSHOP_ENV="${WEBSHOP_ENV:-${GTL_ROOT}/conda-envs/webshop}"
-export SEARCH_TRAIN_ENV="${SEARCH_TRAIN_ENV:-${GTL_ROOT}/conda-envs/search-qa/trainer}"
-export SEARCH_RETRIEVER_ENV="${SEARCH_RETRIEVER_ENV:-${GTL_ROOT}/conda-envs/search-qa/retriever}"
-export GEMMA4_ENV="${GEMMA4_ENV:-${GTL_ROOT}/conda-envs/search-qa/gemma4}"
 # ScienceWorld shares the ALFWorld environment: the scienceworld wheel (which
 # bundles its own jar) is installed there, and both drive the same trainer. Kept as
 # its own variable so it can be split off later without touching the wrappers.
@@ -37,13 +34,6 @@ export TORCH_EXTENSIONS_DIR="${TORCH_EXTENSIONS_DIR:-${GTL_ROOT}/cache/torch_ext
 export ALFWORLD_DATA="${ALFWORLD_DATA:-${GTL_DATA_ROOT}/alfworld}"
 export WEBSHOP_DATA="${WEBSHOP_DATA:-${GTL_DATA_ROOT}/webshop}"
 export WEBSHOP_SEARCH_ENGINE="${WEBSHOP_SEARCH_ENGINE:-${WEBSHOP_DATA}/search_engine}"
-export SEARCH_QA_DATA="${SEARCH_QA_DATA:-${GTL_DATA_ROOT}/searchR1_processed_direct}"
-export SEARCH_R1_DATA="${SEARCH_R1_DATA:-${GTL_DATA_ROOT}/searchR1}"
-export SEARCH_RETRIEVER_MODEL="${SEARCH_RETRIEVER_MODEL:-${GTL_MODEL_ROOT}/intfloat-e5-base-v2}"
-export SEARCH_RETRIEVER_INDEX="${SEARCH_RETRIEVER_INDEX:-${SEARCH_R1_DATA}/e5_Flat.index}"
-export SEARCH_RETRIEVER_CORPUS="${SEARCH_RETRIEVER_CORPUS:-${SEARCH_R1_DATA}/wiki-18.jsonl}"
-export SEARCH_RETRIEVER_ENV="${SEARCH_RETRIEVER_ENV:-${GTL_ROOT}/conda-envs/search-retriever}"
-export SEARCH_URL="${SEARCH_URL:-http://127.0.0.1:8000/retrieve}"
 export JAVA_HOME="${JAVA_HOME:-${GTL_ROOT}/java/jdk/java-21-openjdk-amd64}"
 export PATH="${JAVA_HOME}/bin:${PATH}"
 export _JAVA_OPTIONS="${_JAVA_OPTIONS:--XX:+UseSerialGC -Xss512k -Xmx1g}"
@@ -76,8 +66,6 @@ unset _secret_file
 mkdir -p \
     "${GTL_DATA_ROOT}/alfworld" \
     "${GTL_DATA_ROOT}/webshop" \
-    "${SEARCH_QA_DATA}" \
-    "${SEARCH_R1_DATA}" \
     "${GTL_DATA_ROOT}/verl-agent" \
     "${GTL_MODEL_ROOT}" \
     "${GTL_CHECKPOINT_ROOT}" \

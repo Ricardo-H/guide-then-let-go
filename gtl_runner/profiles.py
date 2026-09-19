@@ -73,11 +73,9 @@ class DatasetProfile:
     # microbatches would either re-draw (a different sample than theirs) or repeat
     # (the same 128 scored four times). ``None`` keeps the microbatch behaviour.
     eval_val_batch_size: Optional[int] = None
-    # Dataset path relative to GTL_ROOT/data. ALFWorld/WebShop use a small
-    # schema-only parquet; Search-QA uses the processed Search-R1 dataset.
+    # Dataset path relative to GTL_ROOT/data: a small schema-only parquet.
     data_subpath: str = "verl-agent/text"
-    # Dataset-specific canonical data names and default sample counts. Search-QA
-    # follows the paper launchers (train=128, validation=512 from test_2048).
+    # Dataset-specific canonical data names and default sample counts.
     train_file: str = "train.parquet"
     val_file: str = "test.parquet"
     train_size: int = 16
@@ -85,8 +83,7 @@ class DatasetProfile:
     save_freq: int = 10
     test_freq: int = 5
     total_training_steps: Optional[int] = None
-    # Dataset-specific history length. This is explicit because Search-QA's
-    # paper profile uses four turns of search history rather than two.
+    # Turns of interaction history shown in the prompt.
     history_length: int = 2
     # ScienceWorld only: the JVM's own step budget (env.sciworld.env_step_limit).
     # Must stay strictly above ``max_steps`` -- see the sciworld profile below.
@@ -136,11 +133,6 @@ WEBSHOP_ACTION_SURFACE: tuple[str, ...] = (
     "click[item|buyable|next|back]",
 )
 
-SEARCH_ACTION_SURFACE: tuple[str, ...] = (
-    "<search>query</search>",
-    "<answer>answer</answer>",
-)
-
 # ScienceWorld exposes a free-form text action surface like WebShop: the model
 # emits ``<action>...</action>`` holding a natural-language command, and the
 # environment returns the grounded action pool dynamically.  ``sciworld_projection``
@@ -154,7 +146,6 @@ SCIWORLD_ACTION_SURFACE: tuple[str, ...] = (
 ACTION_PROFILES: dict[str, tuple[str, ...]] = {
     "alfworld": ALF_ACTION_LIST,
     "webshop": WEBSHOP_ACTION_SURFACE,
-    "search": SEARCH_ACTION_SURFACE,
     "sciworld": SCIWORLD_ACTION_SURFACE,
 }
 
@@ -205,23 +196,6 @@ WEB_TRAIN_OVERRIDES: tuple[str, ...] = (
     "actor_rollout_ref.rollout.reuse_weights_across_turns=true",
     "env.webshop.use_small=true",
     "env.webshop.human_goals=false",
-)
-
-# Paper Search-QA profile from examples/atod_trainer/run_search_atod_qwen3_*.sh.
-SEARCH_TRAIN_OVERRIDES: tuple[str, ...] = (
-    "actor_rollout_ref.actor.ppo_mini_batch_size=256",
-    "actor_rollout_ref.actor.ppo_micro_batch_size_per_gpu=16",
-    "actor_rollout_ref.rollout.log_prob_micro_batch_size_per_gpu=32",
-    "actor_rollout_ref.ref.log_prob_micro_batch_size_per_gpu=32",
-    "actor_rollout_ref.ref.fsdp_config.param_offload=true",
-    "actor_rollout_ref.rollout.tensor_model_parallel_size=1",
-    "actor_rollout_ref.rollout.gpu_memory_utilization=0.5",
-    "actor_rollout_ref.rollout.enforce_eager=false",
-    "actor_rollout_ref.rollout.free_cache_engine=false",
-    "actor_rollout_ref.rollout.reuse_weights_across_turns=true",
-    "actor_rollout_ref.actor.invalid_action_penalty_coef=0.01",
-    "actor_rollout_ref.actor.optim.lr_warmup_steps_ratio=0.1",
-    "env.search.topk=3",
 )
 
 # ScienceWorld profile from RLVMR's examples/grpo_trainer/run_sciworld.sh, which is
@@ -335,33 +309,6 @@ DATASET_PROFILES: dict[str, DatasetProfile] = {
         ),
         train_overrides=WEB_TRAIN_OVERRIDES,
         val_micro_batch_size=32,
-    ),
-    "search": DatasetProfile(
-        env_name="search",
-        max_steps=4,
-        max_prompt_length=4096,
-        max_response_length=512,
-        project="opd2_search",
-        skills="configs/skills/search",
-        eval_splits=("default",),
-        # The paper code fixes env.seed=0. The release keeps this single-cell
-        # default until a multi-seed Search-QA protocol is explicitly validated.
-        eval_grid=EvalGrid(
-            env_seeds=(0,),
-            rollout_seeds=(0,),
-            splits=("default",),
-        ),
-        train_overrides=SEARCH_TRAIN_OVERRIDES,
-        val_micro_batch_size=32,
-        data_subpath="searchR1_processed_direct",
-        train_file="train.parquet",
-        val_file="test_2048.parquet",
-        train_size=128,
-        val_size=512,
-        save_freq=150,
-        test_freq=15,
-        total_training_steps=150,
-        history_length=4,
     ),
     "sciworld": DatasetProfile(
         # Matched by ``"sciworld" in config.env.env_name.lower()`` in env_manager.
