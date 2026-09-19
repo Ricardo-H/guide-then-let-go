@@ -76,6 +76,19 @@ def test_grpo_train_command_carries_legacy_kl(monkeypatch):
     assert "actor_rollout_ref.actor.kl_loss_coef=0.01" in command
 
 
+def test_single_grpo_method_guards_zero_variance_groups(monkeypatch):
+    # There is exactly one GRPO method, and it zeroes the advantage of a group
+    # whose reward std collapses (otherwise a per-row penalty divided by
+    # epsilon=1e-6 explodes to O(1e5)).  The divide-by-std formula is untouched
+    # for every non-degenerate group, so this stays GRPO and not Dr.GRPO.
+    assert "grpo_zvar" not in METHODS
+    assert "algorithm.zero_variance_advantage=true" in METHODS["grpo"].overrides
+    monkeypatch.setenv("WANDB_API_KEY", "key")
+    args = parse("train", "--dataset", "alfworld", "--method", "grpo", "--student", "student")
+    _require_common(args)
+    command, _ = _build_command(args, 0)
+    assert "algorithm.zero_variance_advantage=true" in command
+
 
 def test_grpo_opd_train_command_disables_actor_kl(monkeypatch):
     monkeypatch.setenv("WANDB_API_KEY", "key")

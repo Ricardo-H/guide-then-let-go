@@ -266,10 +266,10 @@ Search-QA as **runtime-smoke verified, not formally evaluated**.
   too. The justification is provenance and nothing else: we have **no** measurement of the
   penalty's effect on final quality, because the one penalty-on run that reached step 150
   was contaminated by the truncation exploit described in the next bullet.
-  A corollary for method choice: the "use `grpo_zvar` for new managed GRPO" advice exists
-  because ALFWorld/WebShop keep the penalty on and hit an `advantage=-1e5` explosion every
-  step; on ScienceWorld the trigger is absent, so plain `grpo` is both safe and
-  byte-comparable to RLVMR.
+  A corollary: `grpo`'s zero-variance advantage guard exists because
+  ALFWorld/WebShop keep the penalty on and would otherwise hit an
+  `advantage=-1e5` explosion every step; on ScienceWorld the trigger is absent,
+  so the guard is a no-op and the run stays byte-comparable to RLVMR.
 - **The ScienceWorld reward is paid only for an absolutely completed trajectory, and that
   is a deliberate divergence from RLVMR.** ScienceWorld's `step()` raises one `done` flag
   for three different endings — genuine completion, `numMoves > envStepLimit`, and
