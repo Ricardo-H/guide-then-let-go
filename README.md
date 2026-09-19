@@ -191,8 +191,6 @@ python -m gtl_runner.cli methods     # full registry
 | **`global-2`** | `main_sod` | yes | **our method**: outcome-gap annealing + irreversible handoff |
 | `grpo` / `grpo_zvar` | `main_ppo` | no | GRPO baseline / teacher training |
 | `prompt_only` | `main_ppo` | no | evaluation only, not trainable |
-| `sod_grpo_opd` | `main_sod` | yes | fixed-weight OPD baseline |
-| `atod_anneal` / `atod_full` | `main_atod` | yes | baselines annealed linearly in the step index |
 
 That is the whole registry. Each method's mathematical identity (KL handling,
 coefficients, schedule) is declared explicitly in

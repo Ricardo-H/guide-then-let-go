@@ -29,8 +29,11 @@ def _path(var: str, default: Path) -> Path:
     return Path(os.environ.get(var) or default).resolve()
 
 
-GTL_ROOT = _path("GTL_ROOT", Path.cwd())
-GTL_ROOT = _path("GTL_ROOT", GTL_ROOT)
+# Infer the repository root from this file's location. paths.py lives at
+# <repo-root>/gtl_runner/paths.py, so the repo root is two parents up.
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+
+GTL_ROOT = _path("GTL_ROOT", _REPO_ROOT)
 
 DATA_ROOT = _path("GTL_DATA_ROOT", GTL_ROOT / "data")
 MODEL_ROOT = _path("GTL_MODEL_ROOT", GTL_ROOT / "models")

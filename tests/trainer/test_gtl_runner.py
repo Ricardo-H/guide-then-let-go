@@ -48,7 +48,7 @@ def test_grpo_method_has_explicit_actor_kl():
     assert "actor_rollout_ref.actor.kl_loss_coef=0.01" in kl
 
 
-@pytest.mark.parametrize("method_id", ["sod_grpo_opd", "atod_anneal", "atod_full", "global-2", "prompt_only"])
+@pytest.mark.parametrize("method_id", ["global-2", "prompt_only"])
 def test_opd_methods_explicit_no_actor_kl(method_id):
     # OPD/GTL divergence lives in the advantage/reverse-KL loss, never an actor
     # KL-to-reference penalty.  Declared explicitly, not silently defaulted.
@@ -72,19 +72,6 @@ def test_grpo_train_command_carries_legacy_kl(monkeypatch):
     assert "actor_rollout_ref.actor.kl_loss_type=low_var_kl" in command
     assert "actor_rollout_ref.actor.kl_loss_coef=0.01" in command
 
-
-def test_sod_grpo_opd_train_command_disables_actor_kl(monkeypatch):
-    monkeypatch.setenv("WANDB_API_KEY", "key")
-    args = parse(
-        "train", "--dataset", "alfworld", "--method", "sod_grpo_opd", "--student", "student",
-        "--teacher", "/tmp/gtl-fixtures/models/teacher",
-    )
-    _require_common(args)
-    command, _ = _build_command(args, 7)
-    assert "actor_rollout_ref.actor.use_kl_loss=false" in command
-    assert "+algorithm.sod.opd_only=false" in command
-    assert "verl.trainer.main_sod" in command
-    assert not any("/tmp/gtl-legacy/" in value for value in command)
 
 
 def test_prompt_only_is_eval_only():
@@ -114,27 +101,7 @@ def test_dataset_default_train_size_is_validated():
 def test_ambiguous_legacy_opd_ids_are_not_registered():
     assert "pure_opd" not in METHODS
     assert "grpo_opd" not in METHODS
-    assert "sod_grpo_opd" in METHODS
 
-
-def test_sod_grpo_opd_matches_upstream_baseline_contract():
-    overrides = METHODS["sod_grpo_opd"].overrides
-    assert "+algorithm.sod.use_external_teacher=true" in overrides
-    assert "+algorithm.sod.mode=uniform" in overrides
-    assert "+algorithm.sod.opd_only=false" in overrides
-    assert "+algorithm.sod.opd_coef=1.0" in overrides
-
-
-def test_atod_full_matches_legacy_tdur_contract():
-    full = METHODS["atod_full"].overrides
-    anneal = METHODS["atod_anneal"].overrides
-    assert "+algorithm.atod.coef_anneal_steps=80" in full
-    assert "+algorithm.atod.coef_anneal_steps=80" in anneal
-    assert "+algorithm.atod.enable_tip=true" in full
-    assert "+algorithm.atod.enable_soft_curriculum=false" in full
-    assert "+algorithm.atod.tip_mean_preserve=false" in full
-    assert "+algorithm.atod.enable_tip=false" in anneal
-    assert "+algorithm.atod.enable_soft_curriculum=false" in anneal
 
 
 # ---------------------------------------------------------------------------
@@ -469,14 +436,14 @@ def test_eval_paths_group_cells_under_one_run(monkeypatch):
 def test_checkpoint_eval_is_method_agnostic(monkeypatch):
     monkeypatch.setenv("WANDB_API_KEY", "key")
     args = parse(
-        "eval", "--dataset", "webshop", "--method", "atod_full", "--student", "base",
+        "eval", "--dataset", "webshop", "--method", "global-2", "--student", "base",
         "--checkpoint", "/tmp/gtl-fixtures/checkpoints/run/global_step_10/actor",
     )
     _require_common(args)
     command, _ = _build_command(args, 1000, 0, "default")
     assert "verl.trainer.main_ppo" in command
     # Eval applies no method-specific advantage/KL overrides.
-    assert not any("algorithm.atod" in value for value in command)
+    assert not any("algorithm.sod.opd_only" in value for value in command)
     assert not any("use_kl_loss" in value for value in command)
     assert not any("actor_rollout_ref.ref.model.path" in value for value in command)
 
@@ -689,8 +656,8 @@ def test_webshop_train_max_response_length_1024(monkeypatch):
 def test_search_profile_matches_paper_runtime(monkeypatch):
     monkeypatch.setenv("WANDB_API_KEY", "key")
     args = parse(
-        "train", "--dataset", "search", "--method", "atod_full", "--student", "student",
-        "--teacher", "teacher",
+        "train", "--dataset", "search", "--method", "global-2", "--student", "student",
+        "--teacher", SEARCH_1P5B_TEACHER,
     )
     command, manifest = _build_command(args, 0)
     assert "data.train_files=" + str(GTL_ROOT / "data/searchR1_processed_direct/train.parquet") in command
@@ -711,7 +678,7 @@ def test_search_profile_matches_paper_runtime(monkeypatch):
     assert "trainer.save_freq=150" in command
     assert "trainer.test_freq=15" in command
     assert "trainer.total_training_steps=150" in command
-    assert "+algorithm.atod.coef_anneal_steps=80" in command
+    assert "+algorithm.gtl.enable=true" in command
     resolved = manifest["resolved_config"]
     assert resolved["dataset_profile"]["val_file"] == "test_2048.parquet"
     assert resolved["cli"]["train_size"] == 128
@@ -1221,7 +1188,7 @@ def test_gtl_teacher_score_is_dataset_specific(monkeypatch):
 
 
 def test_non_gtl_method_gets_no_teacher_score(monkeypatch):
-    command = _gtl_train_command(monkeypatch, "alfworld", "sod_grpo_opd", ALF_TEACHER)
+    command = _gtl_train_command(monkeypatch, "alfworld", "grpo", ALF_TEACHER)
     assert not any("gtl.teacher_score" in value for value in command)
 
 

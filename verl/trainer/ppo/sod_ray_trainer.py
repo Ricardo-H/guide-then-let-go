@@ -192,13 +192,20 @@ class SODRayTrainer(RLSDRayTrainer):
                 "Make sure actor_rollout_ref.ref.model.path is set and "
                 "algorithm.sod.use_external_teacher=True triggers RefPolicy creation."
             )
-            # [patch 0915] 词表越界防护。学生 14B vocab=152064 > 教师 1.5B vocab=151936,
-            # vocab_compat 只在 vLLM rollout 侧 mask 了那 128 个 padding id,但**教师前向走
-            # FSDP+flash-attn 路径绕过该限制** —— 一旦 response 混入 >=teacher_vocab 的 id,
-            # 教师 embedding 索引越界 → CUDA device-side assert,driver 卡在 ray.get() 假活。
-            # 实测 gtl_global_only 在 step30 中招、白等 6 小时(sod_grpo_opd 跑到 123 步没中
-            # 纯属运气)。这里把越界 id clamp 到 0(pad),仅用于教师前向;学生训练用的
-            # 原始 input_ids 不受影响(clamp 后立即还原,见 _restore_ids_after_teacher)。
+            # Vocabulary out-of-range guard for the teacher forward pass.
+            #
+            # A larger student can emit token IDs the teacher has no embedding row
+            # for (e.g. student vocab 152064 > teacher vocab 151936).  The rollout
+            # side is handled by ``verl.trainer.ppo.vocab_compat``, but that only
+            # constrains vLLM sampling -- the teacher forward runs through the
+            # FSDP + flash-attention path and bypasses it entirely.  An ID at or
+            # above the teacher vocab size then indexes past its embedding table,
+            # which surfaces as a CUDA device-side assert: the driver wedges and
+            # ``ray.get()`` hangs looking alive rather than raising.
+            #
+            # So clamp out-of-range IDs to 0 (pad) for the teacher forward only.
+            # The student keeps training on the original ``input_ids`` -- they are
+            # restored immediately afterwards, see _restore_ids_after_teacher.
             batch = self._clamp_ids_for_teacher(batch)
             try:
                 if not self.ref_in_actor:
@@ -206,7 +213,8 @@ class SODRayTrainer(RLSDRayTrainer):
                 else:
                     ref_output = self.actor_rollout_wg.compute_ref_log_prob(batch)
             finally:
-                # 无论教师前向成功与否都还原,避免把 clamp 过的 id 泄漏给学生训练
+                # Restore whether or not the teacher forward succeeded, so clamped
+                # IDs can never leak into student training.
                 self._restore_ids_after_teacher(batch)
             teacher_log_probs = ref_output.batch["ref_log_prob"]
             return teacher_log_probs
@@ -215,13 +223,15 @@ class SODRayTrainer(RLSDRayTrainer):
             return super()._compute_teacher_log_probs(batch)
 
     def _clamp_ids_for_teacher(self, batch: DataProto) -> DataProto:
-        """把超出教师词表的 token id 压到 0,返回浅拷贝(不改调用方的 batch)。
+        """Clamp token IDs above the teacher vocabulary to 0, in place on a copy.
 
-        只在检测到越界时才复制张量,正常情况零开销。教师词表从 ref 模型 config 读一次后缓存。
+        Tensors are only copied when an out-of-range ID is actually present, so
+        the common case costs nothing.  The teacher vocab size is read once from
+        the ref model config and cached.
         """
         limit = getattr(self, "_teacher_vocab_limit", None)
         if limit is None:
-            limit = -1  # -1 = 读取失败,后续不再尝试
+            limit = -1  # -1 == lookup failed; do not retry on later steps
             try:
                 from transformers import AutoConfig
 
@@ -237,7 +247,7 @@ class SODRayTrainer(RLSDRayTrainer):
                     if tv:
                         limit = int(tv)
                         print(f"[SOD] teacher vocab limit for forward-pass clamp: {limit}")
-            except Exception as exc:  # 读不到就不拦,保持原行为
+            except Exception as exc:  # unreadable -> do not clamp, keep prior behaviour
                 print(f"[SOD] teacher vocab limit unavailable ({exc}); skip clamp")
             self._teacher_vocab_limit = limit
         if limit is None or limit <= 0:
@@ -258,11 +268,13 @@ class SODRayTrainer(RLSDRayTrainer):
         if not changed:
             return batch
 
-        # 🔴 [fix 0915b] 第一版用 copy.copy + tensordict.clone() 构造副本,但 clone 继承了
-        # 原 TensorDict 的 locked 状态 —— 教师前向返回后 fit() 第 365 行往原 batch 写
-        # teacher_log_probs 时报 "Cannot modify locked TensorDict"(GTL 在 step40 因此崩)。
-        # 改为:就地 unlock → 替换越界 id → 教师前向 → 还原原始 id → 恢复 lock 状态。
-        # 学生训练看到的仍是原始 id,教师前向看到的是 clamp 后的 id,两边都不受污染。
+        # Mutate in place rather than cloning.  An earlier version built a copy
+        # with copy.copy + TensorDict.clone(), but clone() inherits the locked
+        # state of the original, so writing teacher_log_probs back onto the batch
+        # after the teacher forward raised "Cannot modify locked TensorDict".
+        # Instead: unlock in place -> swap in clamped IDs -> teacher forward ->
+        # restore the original IDs -> restore the lock state.  The student always
+        # sees the original IDs; only the teacher forward sees clamped ones.
         was_locked = bool(getattr(batch.batch, "is_locked", False))
         if was_locked:
             batch.batch.unlock_()
@@ -270,12 +282,12 @@ class SODRayTrainer(RLSDRayTrainer):
         for key, val in changed.items():
             originals[key] = batch.batch[key]
             batch.batch[key] = val
-        # 记录还原信息,由调用方在教师前向后调用 _restore_ids_after_teacher
+        # Record what to undo; the caller invokes _restore_ids_after_teacher.
         batch._sod_clamp_restore = (originals, was_locked)
         return batch
 
     def _restore_ids_after_teacher(self, batch: DataProto) -> None:
-        """教师前向结束后,把被 clamp 的 id 还原成原始值,并恢复 lock 状态。"""
+        """Restore the original IDs and lock state after the teacher forward."""
         info = getattr(batch, "_sod_clamp_restore", None)
         if not info:
             return

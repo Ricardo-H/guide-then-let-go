@@ -23,16 +23,12 @@ Identity rules:
   paper can state exactly which runs used the stabilized variant.  The
   divide-by-std GRPO formula and the KL identity are unchanged; this is NOT
   Dr.GRPO (which drops the divide-by-std entirely).
-* ``sod_grpo_opd`` / ``atod_anneal`` / ``atod_full`` / ``global-2`` put their
-  divergence-to-teacher in the *advantage* (OPD/ATOD) or in a dedicated
-  reverse-KL loss (``global-2``), never as an actor KL-to-reference penalty.
-  They therefore set ``use_kl_loss=false`` explicitly so the CLI cannot
-  silently reintroduce one.
+* ``global-2`` puts its divergence-to-teacher in a dedicated reverse-KL loss,
+  never as an actor KL-to-reference penalty.  It therefore sets
+  ``use_kl_loss=false`` explicitly so the CLI cannot silently reintroduce one.
 
-The ``sod_*`` prefix is intentional: the legacy project used ``pure_opd`` and
-``grpo_opd`` for a different, loss-space KD implementation.  Reusing those IDs
-for this advantage-space implementation would make unlike algorithms appear
-comparable.
+``algorithm.use_kl_in_reward`` is shared (``false`` for every method) and
+remains a CLI base override, not a method-specific one.
 
 ``algorithm.use_kl_in_reward`` is shared (``false`` for every method) and
 remains a CLI base override, not a method-specific one.
@@ -93,53 +89,6 @@ METHODS = {
     "grpo_zvar": Method(
         "verl.trainer.main_ppo", needs_teacher=False, kl_overrides=GRPO_KL,
         overrides=("algorithm.zero_variance_advantage=true",),
-    ),
-    "sod_grpo_opd": Method(
-        "verl.trainer.main_sod",
-        needs_teacher=True,
-        overrides=(
-            "+algorithm.sod.use_external_teacher=true",
-            "+algorithm.sod.mode=uniform",
-            "+algorithm.sod.opd_only=false",
-            "+algorithm.sod.opd_coef=1.0",
-        ),
-        kl_overrides=NO_ACTOR_KL,
-    ),
-    "atod_anneal": Method(
-        "verl.trainer.main_atod",
-        needs_teacher=True,
-        overrides=(
-            "+algorithm.sod.use_external_teacher=true",
-            "+algorithm.atod.kl_coef=1.0",
-            "+algorithm.atod.rl_coef=1.0",
-            "+algorithm.atod.enable_coef_anneal=true",
-            "+algorithm.atod.coef_anneal_steps=80",
-            "+algorithm.atod.kl_coef_min=0.1",
-            "+algorithm.atod.rl_coef_max=2.0",
-            "+algorithm.atod.enable_tip=false",
-            "+algorithm.atod.tip_mean_preserve=false",
-            "+algorithm.atod.enable_soft_curriculum=false",
-        ),
-        kl_overrides=NO_ACTOR_KL,
-    ),
-    "atod_full": Method(
-        "verl.trainer.main_atod",
-        needs_teacher=True,
-        overrides=(
-            "+algorithm.sod.use_external_teacher=true",
-            "+algorithm.atod.kl_coef=1.0",
-            "+algorithm.atod.rl_coef=1.0",
-            "+algorithm.atod.enable_coef_anneal=true",
-            "+algorithm.atod.coef_anneal_steps=80",
-            "+algorithm.atod.kl_coef_min=0.1",
-            "+algorithm.atod.rl_coef_max=2.0",
-            "+algorithm.atod.enable_tip=true",
-            "+algorithm.atod.tip_rho=1.0",
-            "+algorithm.atod.tip_min_turns=3",
-            "+algorithm.atod.tip_mean_preserve=false",
-            "+algorithm.atod.enable_soft_curriculum=false",
-        ),
-        kl_overrides=NO_ACTOR_KL,
     ),
     # ---- MAIN METHOD ------------------------------------------------------
     # ``global-2``: outcome-gap annealed OPD with an irreversible handoff.
