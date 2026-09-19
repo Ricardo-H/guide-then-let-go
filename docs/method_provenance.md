@@ -31,9 +31,9 @@ methods` lists the IDs.
 | `prompt_only` | `verl.trainer.main_ppo` | no | no (eval only) | veRL inference/eval path |
 | `grpo` | `verl.trainer.main_ppo` | no | yes | GRPO (veRL) |
 | `grpo_zvar` | `verl.trainer.main_ppo` | no | yes | GRPO + zero-variance advantage zeroing (weak-base stabilization); `grpo` unchanged |
-| `sod_grpo_opd` | `verl.trainer.main_sod` | yes | yes | Uniform advantage-space GRPO+OPD; distinct from legacy loss-space `grpo_opd` |
-| `atod_anneal` | `verl.trainer.main_atod` | yes | yes | ATOD annealing without T-DUR |
-| `atod_full` | `verl.trainer.main_atod` | yes | yes | ATOD annealing + T-DUR |
+| `grpo_opd` | `verl.trainer.main_sod` | yes | yes | Fixed-weight advantage-space GRPO+OPD (uniform mode) |
+| `sod` | `verl.trainer.main_sod` | yes | yes | Adaptive step-wise OPD (SDAR/ATOD lineage) |
+| `atod` | `verl.trainer.main_atod` | yes | yes | ATOD fixed-time coefficient annealing + T-DUR |
 | `global-2` | `verl.trainer.main_sod` | yes | yes | This paper: outcome-gap annealed OPD with irreversible handoff |
 
 `prompt_only` exists for evaluation: it loads a checkpoint and runs inference
@@ -101,25 +101,45 @@ external teacher model (`--teacher`).
   `ppo_trainer.yaml`), so `grpo` reproduces exactly. Entry point:
   `scripts/gtl/train_webshop.sh --method grpo_zvar`.
 
-### `sod_grpo_opd` — Advantage-space GRPO + OPD
-- **Origin:** the current `main_sod` path, `opd_only=false`, uniform mode,
+### `grpo_opd` — Fixed-weight advantage-space GRPO + OPD
+- **Origin:** the `main_sod` path with `opd_only=false`, `mode=uniform`,
   `opd_coef=1.0`.
-- **Role:** The fixed-weight GRPO+OPD baseline. It is distinct from the legacy
-  loss-space `grpo_opd` launcher, hence the `sod_` prefix.
+- **Role:** The fixed-weight GRPO+OPD baseline. The teacher contributes a
+  constant-coefficient token-level advantage term for the whole run — no
+  schedule and no gate. This is the "pure OPD" row in the paper's main tables
+  (ALFWorld 51.04 / 50.00 / 68.23, WebShop 47.13 / 44.53 / 64.03, ScienceWorld
+  61.97 / 62.00 / 55.97).
+- **Naming:** registered as `grpo_opd`, not `sod_grpo_opd`. The `sod_` prefix
+  invited reading it as a SOD variant when it is the *uniform* counterpart to
+  `sod`. The legacy project used `pure_opd` for a loss-space KD objective;
+  that ID stays unregistered so unlike algorithms cannot share a name.
 
-### `atod_anneal` and `atod_full`
-- Both use the canonical ATOD coefficient schedule: `coef_anneal_steps=80`,
-  `kl_coef: 1.0 -> 0.1`, and `rl_coef: 1.0 -> 2.0`. Step 80 is a
-  method contract shared across the paper configurations, not a dataset-tuned
-  value.
+### `sod` — Adaptive step-wise OPD
+- **Origin:** `main_sod` with `mode=stepwise`, `epsilon=1e-6`, `delta=0.2`,
+  `skill_all=false`. Same advantage-space advantage as `grpo_opd`, but per-turn
+  weights adapt to measured student/teacher disagreement instead of staying
+  fixed.
+- **Role:** The inherited adaptive step-wise baseline (SDAR/ATOD lineage).
+- **Provenance caveat:** the ALFWorld runs for this baseline are split across
+  the `g53` and local `sod_stepwise` trees and most are `step_90` only. Merging
+  or re-running them is required before freezing any table row built on them.
+
+### `atod` — Fixed-time coefficient annealing + T-DUR
+- **Origin:** the canonical ATOD coefficient schedule — `coef_anneal_steps=80`,
+  `kl_coef: 1.0 -> 0.1`, `rl_coef: 1.0 -> 2.0`. Step 80 is a method contract
+  shared across the paper configurations, not a dataset-tuned value.
+- **Role:** The time-scheduled contrast case. The teacher weight anneals purely
+  as a function of the training step count, independent of how the student is
+  actually doing — which is exactly the dependence `global-2` replaces with a
+  measured outcome gap.
 - The trainer and turn-reweighting implementation are retained directly from
   the TanQitai/ATOD code path. The paper calls the mechanism **T-DUR**
   (Turn-level Disagreement-Uncertainty Reweighting); the implementation exposes
   it under the historical `TIP` configuration namespace. This integration does
   not redefine its formula, masks, normalization, or coefficients.
-- `atod_anneal` sets `enable_tip=false` (annealing only).
-- `atod_full` sets `enable_tip=true`, `tip_rho=1.0`, `tip_min_turns=3`, and
-  `tip_mean_preserve=false`; soft curriculum remains disabled.
+- Registered with T-DUR on (`enable_tip=true`, `tip_rho=1.0`,
+  `tip_min_turns=3`, `tip_mean_preserve=false`); soft curriculum remains
+  disabled.
 - External-teacher vocabulary compatibility is enforced before workers start
   (see `docs/gtl_runtime.md`): when the student vocabulary is larger than the
   teacher's, the rollout is restricted to token IDs valid for both models.

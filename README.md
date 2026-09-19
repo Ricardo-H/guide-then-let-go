@@ -190,10 +190,17 @@ python -m gtl_runner.cli methods     # full registry
 | --- | --- | :---: | --- |
 | **`global-2`** | `main_sod` | yes | **our method**: outcome-gap annealing + irreversible handoff |
 | `grpo` / `grpo_zvar` | `main_ppo` | no | GRPO baseline / teacher training |
+| `grpo_opd` | `main_sod` | yes | fixed-weight OPD baseline (the "pure OPD" rows) |
+| `sod` | `main_sod` | yes | adaptive step-wise OPD baseline |
+| `atod` | `main_atod` | yes | fixed-time coefficient annealing + T-DUR baseline |
 | `prompt_only` | `main_ppo` | no | evaluation only, not trainable |
 
-That is the whole registry. Each method's mathematical identity (KL handling,
-coefficients, schedule) is declared explicitly in
+That is the whole registry. The three baselines differ in *how the teacher
+weight is set*, which is the axis the paper's comparison turns on: `grpo_opd`
+holds it fixed, `sod` adapts it per turn to measured disagreement, and `atod`
+anneals it on a fixed step schedule. `global-2` replaces all three with a gate
+driven by the measured outcome gap. Each method's mathematical identity (KL
+handling, coefficients, schedule) is declared explicitly in
 [gtl_runner/methods.py](gtl_runner/methods.py); the CLI never rewrites it
 silently.
 

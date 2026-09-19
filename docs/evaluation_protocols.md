@@ -134,7 +134,7 @@ single-task claim should say which axis it swept. Widening a task's grid is chea
 Managed dry-run entry points are:
 
 ```bash
-scripts/gtl/train_search.sh --method sod_grpo_opd \
+scripts/gtl/train_search.sh --method grpo_opd \
   --student /path/to/student --teacher /path/to/teacher
 scripts/gtl/eval_search.sh --method prompt_only \
   --student /path/to/base-model --checkpoint /path/to/merged-hf

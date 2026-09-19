@@ -487,7 +487,9 @@ def _build_command(
             f"+actor_rollout_ref.ref.model.path={args.teacher}",
             "actor_rollout_ref.ref.fsdp_config.param_offload=true",
         ))
-    if args.command == "train" and method.trainer_module == "verl.trainer.main_sod":
+    if args.command == "train" and method.trainer_module == "verl.trainer.main_atod":
+        cmd.append(f"+algorithm.atod.skills_dir={profile.skills}")
+    elif args.command == "train" and method.trainer_module == "verl.trainer.main_sod":
         cmd.append(f"+algorithm.sod.skills_dir={profile.skills}")
 
     if args.command == "eval":
@@ -738,7 +740,7 @@ def _preflight(args: argparse.Namespace, method, profile) -> None:
             if not teacher.exists():
                 raise ValueError(f"teacher model not found: {teacher}")
             require_asset(teacher, GTL_ROOT, "teacher model", directory=teacher.is_dir(), allow_external=allow_external)
-        if method.trainer_module == "verl.trainer.main_sod":
+        if method.trainer_module in ("verl.trainer.main_atod", "verl.trainer.main_sod"):
             skills = GTL_ROOT / profile.skills
             if not skills.is_dir():
                 raise ValueError(f"skills directory not found: {skills}")

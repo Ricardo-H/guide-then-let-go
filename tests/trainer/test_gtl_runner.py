@@ -48,7 +48,10 @@ def test_grpo_method_has_explicit_actor_kl():
     assert "actor_rollout_ref.actor.kl_loss_coef=0.01" in kl
 
 
-@pytest.mark.parametrize("method_id", ["global-2", "prompt_only"])
+@pytest.mark.parametrize(
+    "method_id",
+    ["grpo_opd", "sod", "atod", "global-2", "prompt_only"],
+)
 def test_opd_methods_explicit_no_actor_kl(method_id):
     # OPD/GTL divergence lives in the advantage/reverse-KL loss, never an actor
     # KL-to-reference penalty.  Declared explicitly, not silently defaulted.
@@ -72,6 +75,57 @@ def test_grpo_train_command_carries_legacy_kl(monkeypatch):
     assert "actor_rollout_ref.actor.kl_loss_type=low_var_kl" in command
     assert "actor_rollout_ref.actor.kl_loss_coef=0.01" in command
 
+
+
+def test_grpo_opd_train_command_disables_actor_kl(monkeypatch):
+    monkeypatch.setenv("WANDB_API_KEY", "key")
+    args = parse(
+        "train", "--dataset", "alfworld", "--method", "grpo_opd", "--student", "student",
+        "--teacher", "/tmp/gtl-fixtures/models/teacher",
+    )
+    _require_common(args)
+    command, _ = _build_command(args, 7)
+    assert "actor_rollout_ref.actor.use_kl_loss=false" in command
+    assert "+algorithm.sod.opd_only=false" in command
+    assert "verl.trainer.main_sod" in command
+    assert not any("/tmp/gtl-legacy/" in value for value in command)
+
+
+def test_atod_train_command_uses_the_atod_trainer(monkeypatch):
+    monkeypatch.setenv("WANDB_API_KEY", "key")
+    args = parse(
+        "train", "--dataset", "alfworld", "--method", "atod", "--student", "student",
+        "--teacher", "/tmp/gtl-fixtures/models/teacher",
+    )
+    _require_common(args)
+    command, _ = _build_command(args, 7)
+    assert "verl.trainer.main_atod" in command
+    assert "actor_rollout_ref.actor.use_kl_loss=false" in command
+    # atod reads its skills under algorithm.atod, not algorithm.sod.
+    assert any("+algorithm.atod.skills_dir=" in value for value in command)
+    assert not any("+algorithm.sod.skills_dir=" in value for value in command)
+
+
+def test_sod_train_command_uses_the_stepwise_mode(monkeypatch):
+    monkeypatch.setenv("WANDB_API_KEY", "key")
+    args = parse(
+        "train", "--dataset", "alfworld", "--method", "sod", "--student", "student",
+        "--teacher", "/tmp/gtl-fixtures/models/teacher",
+    )
+    _require_common(args)
+    command, _ = _build_command(args, 7)
+    assert "verl.trainer.main_sod" in command
+    assert "+algorithm.sod.mode=stepwise" in command
+    assert any("+algorithm.sod.skills_dir=" in value for value in command)
+
+
+def test_teacher_baselines_receive_no_teacher_score(monkeypatch):
+    # teacher_score is the measured success rate feeding global-2's outcome-gap
+    # gate.  The fixed-weight / fixed-schedule baselines never read it, so
+    # appending one would be a silent, meaningless config under their runs.
+    for method_id in ("grpo_opd", "sod", "atod"):
+        command = _gtl_train_command(monkeypatch, "alfworld", method_id, ALF_TEACHER)
+        assert not any("gtl.teacher_score" in value for value in command), method_id
 
 
 def test_prompt_only_is_eval_only():
@@ -98,9 +152,52 @@ def test_dataset_default_train_size_is_validated():
         _require_common(args)
 
 
-def test_ambiguous_legacy_opd_ids_are_not_registered():
+def test_legacy_loss_space_opd_id_stays_unregistered():
+    # ``pure_opd`` denoted a loss-space KD objective in the legacy project.
+    # The advantage-space baseline is registered as ``grpo_opd`` instead, so
+    # the two unlike algorithms can never be referenced by the same name.
     assert "pure_opd" not in METHODS
-    assert "grpo_opd" not in METHODS
+    assert "sod_pure_opd" not in METHODS
+
+
+def test_paper_baselines_are_registered():
+    # The three comparison baselines the paper reports.  Each must be present
+    # under its registered name so the main-table rows are reproducible.
+    for method_id in ("grpo_opd", "sod", "atod"):
+        assert method_id in METHODS
+
+
+def test_sod_and_grpo_opd_differ_in_mode_only():
+    # Both are advantage-space OPD on the same trainer; the ONLY thing that
+    # separates the uniform baseline from the adaptive one is the weight mode.
+    grpo_opd = METHODS["grpo_opd"].overrides
+    sod = METHODS["sod"].overrides
+    assert "+algorithm.sod.mode=uniform" in grpo_opd
+    assert "+algorithm.sod.mode=stepwise" in sod
+    shared = set(grpo_opd) & set(sod)
+    assert "+algorithm.sod.use_external_teacher=true" in shared
+    assert "+algorithm.sod.opd_only=false" in shared
+    assert "+algorithm.sod.opd_coef=1.0" in shared
+
+
+def test_atod_anneals_on_a_fixed_time_schedule():
+    # The contrast case against global-2: the teacher weight is driven by the
+    # training step count alone, never by a measured outcome.
+    overrides = METHODS["atod"].overrides
+    assert "+algorithm.atod.enable_coef_anneal=true" in overrides
+    assert "+algorithm.atod.coef_anneal_steps=80" in overrides
+    assert "+algorithm.atod.enable_tip=true" in overrides
+    assert "+algorithm.atod.tip_mean_preserve=false" in overrides
+    assert "+algorithm.atod.enable_soft_curriculum=false" in overrides
+    # No outcome-gap key may leak into the baseline.
+    assert not any("algorithm.gtl" in value for value in overrides)
+
+
+def test_atod_uses_the_atod_trainer():
+    assert METHODS["atod"].trainer_module == "verl.trainer.main_atod"
+    # grpo_opd/sod share the SOD trainer; only atod has its own.
+    assert METHODS["grpo_opd"].trainer_module == "verl.trainer.main_sod"
+    assert METHODS["sod"].trainer_module == "verl.trainer.main_sod"
 
 
 

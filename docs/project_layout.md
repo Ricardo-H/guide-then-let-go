@@ -73,9 +73,9 @@ them is relocatable with an environment variable; see `deployment.md`.
 
 - `verl/trainer/`
   - `main_ppo.py` — GRPO and checkpoint evaluation (`prompt_only`, `grpo`).
-  - `main_sod.py` — the OPD / GRPO-OPD / gated-teacher family, including
-    `global-2`.
-  - `main_atod.py` — the ATOD trainer (`atod_anneal`, `atod_full`).
+  - `main_sod.py` — the OPD family: `grpo_opd`, `sod`, and `global-2`.
+  - `main_atod.py` — the ATOD baseline trainer (fixed-time coefficient
+    annealing + T-DUR).
   - `ppo/` — Ray trainer implementations per method, plus
     `ppo/gtl_gated_soft.py` (the gate schedule and the weighted reverse-KL
     loss).

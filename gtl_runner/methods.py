@@ -23,12 +23,31 @@ Identity rules:
   paper can state exactly which runs used the stabilized variant.  The
   divide-by-std GRPO formula and the KL identity are unchanged; this is NOT
   Dr.GRPO (which drops the divide-by-std entirely).
-* ``global-2`` puts its divergence-to-teacher in a dedicated reverse-KL loss,
-  never as an actor KL-to-reference penalty.  It therefore sets
-  ``use_kl_loss=false`` explicitly so the CLI cannot silently reintroduce one.
+* ``grpo_opd`` / ``sod`` / ``atod`` / ``global-2`` put their divergence-to-teacher
+  in the *advantage* (``grpo_opd``, ``sod``, ``atod``) or in a dedicated reverse-KL
+  loss (``global-2``), never as an actor KL-to-reference penalty.  They therefore
+  set ``use_kl_loss=false`` explicitly so the CLI cannot silently reintroduce one.
 
-``algorithm.use_kl_in_reward`` is shared (``false`` for every method) and
-remains a CLI base override, not a method-specific one.
+The three baseline families are distinct algorithms, not three settings of one:
+
+* ``grpo_opd`` — fixed-weight advantage-space GRPO + OPD (``mode=uniform``,
+  ``opd_only=false``, ``opd_coef=1.0``).  The teacher contributes a constant-
+  weight token-level advantage term for the whole run.
+* ``sod`` — the inherited adaptive step-wise baseline (SDAR/ATOD lineage,
+  ``mode=stepwise``, ``epsilon=1e-6``, ``delta=0.2``).  Per-turn weights adapt
+  to measured disagreement instead of staying fixed.
+* ``atod`` — coefficient annealing with T-DUR/TIP (``enable_coef_anneal=true``,
+  ``coef_anneal_steps=80``, ``kl_coef_min=0.1``, ``rl_coef_max=2.0``,
+  ``enable_tip=true``, ``tip_rho=1.0``, ``tip_min_turns=3``).  The teacher weight
+  anneals on a *fixed time schedule* (80 steps), independent of student progress
+  — the contrast case that motivates the outcome-gap gate in ``global-2``.
+
+Because the baseline IDs would otherwise collide with the legacy loss-space
+implementations, they are registered under names that state the algorithm, not
+the lineage: the legacy project used ``pure_opd`` / ``grpo_opd`` for a *loss-space*
+KD objective, and reusing those IDs for this advantage-space implementation would
+make unlike algorithms appear comparable.  ``grpo_opd`` and ``sod`` here are both
+advantage-space.
 
 ``algorithm.use_kl_in_reward`` is shared (``false`` for every method) and
 remains a CLI base override, not a method-specific one.
@@ -89,6 +108,75 @@ METHODS = {
     "grpo_zvar": Method(
         "verl.trainer.main_ppo", needs_teacher=False, kl_overrides=GRPO_KL,
         overrides=("algorithm.zero_variance_advantage=true",),
+    ),
+    # ---- BASELINES --------------------------------------------------------
+    # grpo_opd: fixed-weight advantage-space GRPO + OPD.  The teacher term
+    # enters the advantage at a constant coefficient (opd_coef=1.0) for the
+    # entire run -- no schedule, no gate.  This is the "pure OPD" row in the
+    # paper's main tables (ALFWorld 51.04 / 50.00 / 68.23, WebShop 47.13 /
+    # 44.53 / 64.03, ScienceWorld 61.97 / 62.00 / 55.97).
+    #
+    # Named ``grpo_opd`` rather than the legacy ``sod_grpo_opd``: the ``sod_``
+    # prefix invited reading it as a SOD variant, when it is the uniform
+    # (non-adaptive) counterpart to ``sod``.  Advantage-space, unlike the
+    # legacy loss-space ``grpo_opd``.
+    "grpo_opd": Method(
+        "verl.trainer.main_sod",
+        needs_teacher=True,
+        overrides=(
+            "+algorithm.sod.use_external_teacher=true",
+            "+algorithm.sod.mode=uniform",
+            "+algorithm.sod.opd_only=false",
+            "+algorithm.sod.opd_coef=1.0",
+        ),
+        kl_overrides=NO_ACTOR_KL,
+    ),
+    # sod: the inherited adaptive step-wise baseline (SDAR/ATOD lineage).  Same
+    # advantage-space advantage as grpo_opd, but per-turn weights adapt to the
+    # measured student/teacher disagreement instead of staying fixed.
+    # ``skill_all=false`` keeps the skill provider out of the comparison.
+    "sod": Method(
+        "verl.trainer.main_sod",
+        needs_teacher=True,
+        overrides=(
+            "+algorithm.sod.use_external_teacher=true",
+            "+algorithm.sod.mode=stepwise",
+            "+algorithm.sod.opd_only=false",
+            "+algorithm.sod.opd_coef=1.0",
+            "+algorithm.sod.epsilon=1e-6",
+            "+algorithm.sod.delta=0.2",
+            "+algorithm.sod.skill_all=false",
+        ),
+        kl_overrides=NO_ACTOR_KL,
+    ),
+    # atod: coefficient annealing with T-DUR/TIP.  The teacher weight anneals on
+    # a FIXED TIME schedule -- kl_coef 1.0 -> 0.1 and rl_coef 1.0 -> 2.0 over
+    # ``coef_anneal_steps=80`` -- regardless of how the student is actually
+    # doing.  That independence is exactly what ``global-2`` replaces with a
+    # measured outcome gap, so this is the contrast case in the paper's
+    # comparison, not a tuning variant of it.
+    #
+    # ``enable_soft_curriculum=false`` and ``tip_mean_preserve=false`` preserve
+    # the legacy paper contract; ``tip_rho=1.0`` / ``tip_min_turns=3`` are the
+    # registered T-DUR settings from the paper's ATOD full runs.
+    "atod": Method(
+        "verl.trainer.main_atod",
+        needs_teacher=True,
+        overrides=(
+            "+algorithm.sod.use_external_teacher=true",
+            "+algorithm.atod.kl_coef=1.0",
+            "+algorithm.atod.rl_coef=1.0",
+            "+algorithm.atod.enable_coef_anneal=true",
+            "+algorithm.atod.coef_anneal_steps=80",
+            "+algorithm.atod.kl_coef_min=0.1",
+            "+algorithm.atod.rl_coef_max=2.0",
+            "+algorithm.atod.enable_tip=true",
+            "+algorithm.atod.tip_rho=1.0",
+            "+algorithm.atod.tip_min_turns=3",
+            "+algorithm.atod.tip_mean_preserve=false",
+            "+algorithm.atod.enable_soft_curriculum=false",
+        ),
+        kl_overrides=NO_ACTOR_KL,
     ),
     # ---- MAIN METHOD ------------------------------------------------------
     # ``global-2``: outcome-gap annealed OPD with an irreversible handoff.
