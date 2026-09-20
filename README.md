@@ -33,6 +33,9 @@ Controller [gtl_gated_soft.py](verl/trainer/ppo/gtl_gated_soft.py) →
 | `grpo` | `main_ppo` | no | baseline, and how teachers are trained |
 | `prompt_only` | `main_ppo` | no | evaluation only |
 
+Each baseline's exact configuration is in
+[docs/method_provenance.md](docs/method_provenance.md).
+
 ## Setup
 
 Python 3.12, PyTorch 2.8.0 (cu128), vLLM 0.11.0, FlashAttention 2.8.3.post1,
@@ -49,9 +52,8 @@ scripts/gtl/build_env.sh webshop   # WebShop needs its own: conflicting pins
 ./conda-envs/alfworld/bin/python -m pytest tests -q   # CPU only, no assets needed
 ```
 
-`gtl_env.sh` defines every path the code uses; the train and eval launchers
-source it themselves. The variables are listed in
-[docs/deployment.md](docs/deployment.md).
+`scripts/gtl_env.sh` defines every path the code uses and is the reference for
+them; the train and eval launchers source it themselves.
 
 ## Datasets
 
@@ -181,15 +183,6 @@ ${GTL_CHECKPOINT_ROOT}/<id>/global_step_<n>/actor/
 <id> = <dataset>/<method>/<student>/teacher-<teacher>/<run-id>
 ```
 
-## Documentation
-
-[deployment.md](docs/deployment.md) (environment variables) ·
-[gtl_runtime.md](docs/gtl_runtime.md) (runtime contract) ·
-[method_provenance.md](docs/method_provenance.md) (method identity) ·
-[evaluation_protocols.md](docs/evaluation_protocols.md) (protocols and grids) ·
-[project_layout.md](docs/project_layout.md) ·
-[env_package/SOURCE.md](agent_system/environments/env_package/SOURCE.md)
-
 ## Citation
 
 ```bibtex
@@ -208,7 +201,9 @@ Built on [SDAR](https://github.com/ZJU-REAL/SDAR),
 [veRL](https://github.com/volcengine/verl),
 [ALFWorld](https://github.com/alfworld/alfworld),
 [WebShop](https://github.com/princeton-nlp/WebShop) and
-[SkillRL](https://github.com/aiming-lab/SkillRL).
+[SkillRL](https://github.com/aiming-lab/SkillRL). What was vendored from where,
+and what was changed, is recorded in
+[env_package/SOURCE.md](agent_system/environments/env_package/SOURCE.md).
 
 The ScienceWorld environment is based on
 [ScienceWorld](https://github.com/allenai/ScienceWorld) (Apache-2.0, © 2022

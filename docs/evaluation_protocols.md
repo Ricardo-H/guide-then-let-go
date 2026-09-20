@@ -47,8 +47,8 @@ single-task claim should say which axis it swept. Widening a task's grid is chea
   The integration reads `agent_system/environments/env_package/alfworld/configs/config_tw.yaml`
   and uses the oracle/text controller (no visual inference required).
 - **Data:** ALFWorld PDDL, TextWorld games, and optional detectors. Obtain via
-  `alfworld-download -f` for a generic install, or place persistently under
-  `$ALFWORLD_DATA` for a site deployment. See `deployment.md`.
+  `alfworld-download -f`, or place them under `$ALFWORLD_DATA` (defined in
+  `scripts/gtl_env.sh`).
 - **Verification:** real rollout, update, trajectory, and checkpoint verified.
 - **Canonical evaluation command:**
 
