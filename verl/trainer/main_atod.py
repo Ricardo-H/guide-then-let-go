@@ -38,7 +38,7 @@ class ATODTaskRunner:
     def run(self, config):
         from pprint import pprint
 
-        from omegaconf import OmegaConf, open_dict
+        from omegaconf import OmegaConf
 
         from verl.utils.fs import copy_to_local
 
@@ -46,13 +46,6 @@ class ATODTaskRunner:
         OmegaConf.resolve(config)
 
         atod_cfg = config.algorithm.get("atod", {})
-        sod_cfg = config.algorithm.get("sod", {})
-
-        # ATOD always uses external teacher
-        with open_dict(config):
-            if not config.algorithm.get("sod"):
-                config.algorithm.sod = {}
-            config.algorithm.sod.use_external_teacher = True
 
         local_path = copy_to_local(
             config.actor_rollout_ref.model.path,
@@ -156,12 +149,6 @@ class ATODTaskRunner:
         val_dataset = create_rl_dataset(config.data.val_files, config.data, tokenizer, processor)
         train_sampler = create_rl_sampler(config.data, train_dataset)
 
-        from verl.trainer.ppo.rlsd_utils import SkillProvider
-
-        skills_dir = atod_cfg.get("skills_dir", sod_cfg.get("skills_dir", "configs/skills/alfworld"))
-        skill_all = atod_cfg.get("skill_all", False)
-        skill_provider = SkillProvider(skills_dir=skills_dir, skill_all=skill_all)
-
         # Print configuration
         teacher_path = config.actor_rollout_ref.ref.get("model", {}).get("path", config.actor_rollout_ref.model.path)
         print(f"[ATOD] Student: {config.actor_rollout_ref.model.path}")
@@ -201,7 +188,6 @@ class ATODTaskRunner:
             traj_collector=traj_collector,
             envs=envs,
             val_envs=val_envs,
-            skill_provider=skill_provider,
         )
         trainer.init_workers()
         trainer.fit()

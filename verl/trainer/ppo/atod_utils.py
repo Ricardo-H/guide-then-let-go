@@ -43,8 +43,8 @@ def _discounted_return_to_go(
         returns[b, t] = sum_{i=t}^{T-1} gamma^(i-t) * rewards[b, i]
 
     `mask` is used to reset the running return at invalid positions so that
-    padding / post-EOS tokens do not leak credit backwards. In the SDAR atod
-    setup each sample is one turn and `mask` is the per-sample response_mask,
+    padding / post-EOS tokens do not leak credit backwards. Each sample is one
+    turn and `mask` is the per-sample response_mask,
     so this naturally computes a within-turn RTG.
 
     Args:
@@ -95,7 +95,7 @@ def compute_tip_weights(
 ) -> tuple[torch.Tensor, dict]:
     """Compute TIP (Turn Importance Profiling) per-turn weights.
 
-    SDAR-aware: each sample in the batch is ONE turn. Multiple turns of the same
+    Per-turn batch layout: each sample in the batch is ONE turn. Multiple turns of the same
     trajectory are grouped by `traj_uids`, and TIP statistics are computed within
     each trajectory group.
 
@@ -476,7 +476,7 @@ def compute_soft_curriculum_weights(
 ) -> tuple[torch.Tensor, dict]:
     """Compute f2b-style soft curriculum weights per turn.
 
-    SDAR-aware: uses `turn_steps` (per-sample turn index) directly.
+    Per-turn batch layout: uses `turn_steps` (per-sample turn index) directly.
 
     W(s) = 1 + s / checkpoint_steps
     soft_w(k) = clamp(sigmoid((W - k + bias) / softness), min_weight, max_weight)
@@ -561,7 +561,7 @@ def compute_atod_advantage(
     teacher_log_probs: torch.Tensor,
     response_mask: torch.Tensor,
     global_step: int,
-    # SDAR-specific: per-sample trajectory grouping
+    # Per-turn batch layout: per-sample trajectory grouping
     traj_uids: Optional[list] = None,
     turn_steps: Optional[list] = None,
     # OPD parameters
@@ -604,7 +604,7 @@ def compute_atod_advantage(
     # When enabled, the OPD per-token signal becomes
     #   raw_kl_t = sum_{i=t}^{T_k} gamma^(i-t) * (log p_tea_i - log p_stu_i)
     # i.e. "current token logp diff + discounted future tokens' logp diff",
-    # computed within each sample's response_mask boundary (= one turn in SDAR).
+    # computed within each sample's response_mask boundary (= one turn).
     # Default OFF → falls back to the original token-level behavior.
     enable_within_turn_rtg: bool = False,
     opd_gamma: float = 0.99,
@@ -616,7 +616,7 @@ def compute_atod_advantage(
       A_final = [soft_w(k,s) × kl_coef × (log_teacher - log_student) × TIP(k)
                  + rl_coef × A_GRPO] × response_mask
 
-    SDAR-aware: each sample = one turn. Trajectories are grouped by traj_uids
+    Per-turn batch layout: each sample = one turn. Trajectories are grouped by traj_uids
     for TIP statistics; turn_steps provides per-sample turn index for curriculum.
 
     Args:

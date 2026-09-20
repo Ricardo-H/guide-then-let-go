@@ -343,8 +343,6 @@ class DataParallelPPOActor(BasePPOActor):
             select_keys.append("loss_mask")
         if self.config.use_kl_loss:
             select_keys.append("ref_log_prob")
-        if self.config.get("use_sdl_loss", False) or self.config.get("use_sdar_loss", False):
-            select_keys.append("teacher_log_probs")
         if self.config.get("use_gtl_loss", False):
             select_keys.extend(("teacher_log_probs", "gtl_kd_row_w"))
         batch = data.select(batch_keys=select_keys).batch
@@ -449,35 +447,6 @@ class DataParallelPPOActor(BasePPOActor):
                         metrics["actor/kl_loss"] = kl_loss.detach().item()
                         metrics["actor/kl_coef"] = self.config.kl_loss_coef
 
-                    if self.config.get("use_sdl_loss", False):
-                        from verl.trainer.ppo.skillsd_utils import compute_sdl_loss
-                        teacher_log_probs = data["teacher_log_probs"]
-                        sdl_loss = compute_sdl_loss(
-                            student_log_probs=log_prob,
-                            teacher_log_probs=teacher_log_probs,
-                            old_log_probs=old_log_prob,
-                            response_mask=response_mask,
-                            loss_agg_mode=loss_agg_mode,
-                        )
-                        sdl_coef = self.config.get("sdl_loss_coef", 0.1)
-                        policy_loss = policy_loss + sdl_loss * sdl_coef
-                        metrics["actor/sdl_loss"] = sdl_loss.detach().item()
-                        metrics["actor/sdl_coef"] = sdl_coef
-
-                    if self.config.get("use_sdar_loss", False):
-                        from verl.trainer.ppo.sdar_utils import compute_sdar_loss
-                        teacher_log_probs = data["teacher_log_probs"]
-                        sdar_loss, sdar_metrics = compute_sdar_loss(
-                            student_log_probs=log_prob,
-                            teacher_log_probs=teacher_log_probs,
-                            response_mask=response_mask,
-                            gate_beta=self.config.get("sdar_gate_beta", 5.0),
-                            loss_agg_mode=loss_agg_mode,
-                        )
-                        sdar_coef = self.config.get("sdar_loss_coef", 0.1)
-                        policy_loss = policy_loss + sdar_loss * sdar_coef
-                        metrics.update(sdar_metrics)
-                        metrics["sdar/coef"] = sdar_coef
                     if self.config.get("use_gtl_loss", False):
                         from verl.trainer.ppo.gtl_gated_soft import weighted_reverse_kl_loss
 

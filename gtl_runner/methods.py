@@ -2,7 +2,7 @@
 
 Each :class:`Method` declares its mathematical identity explicitly: ``overrides``
 are the method-specific Hydra overrides (advantage schedule, coefficients, GTL
-schedule, skills) and ``kl_overrides`` the KL configuration.  KL handling is part
+schedule) and ``kl_overrides`` the KL configuration.  KL handling is part
 of the method identity, so it is declared here rather than hard-coded by the CLI:
 the CLI never sets ``use_kl_loss`` or ``kl_loss_*`` on its own.
 
@@ -84,28 +84,24 @@ METHODS = {
         "verl.trainer.main_sod",
         needs_teacher=True,
         overrides=(
-            "+algorithm.sod.use_external_teacher=true",
             "+algorithm.sod.mode=uniform",
             "+algorithm.sod.opd_only=false",
             "+algorithm.sod.opd_coef=1.0",
         ),
         kl_overrides=NO_ACTOR_KL,
     ),
-    # sod: the inherited adaptive step-wise baseline (SDAR/ATOD lineage).  Same
+    # sod: the inherited adaptive step-wise baseline (ATOD lineage).  Same
     # advantage-space term as grpo_opd, but per-turn weights adapt to measured
-    # student/teacher disagreement.  ``skill_all=false`` keeps the skill provider
-    # out of the comparison.
+    # student/teacher disagreement.
     "sod": Method(
         "verl.trainer.main_sod",
         needs_teacher=True,
         overrides=(
-            "+algorithm.sod.use_external_teacher=true",
             "+algorithm.sod.mode=stepwise",
             "+algorithm.sod.opd_only=false",
             "+algorithm.sod.opd_coef=1.0",
             "+algorithm.sod.epsilon=1e-6",
             "+algorithm.sod.delta=0.2",
-            "+algorithm.sod.skill_all=false",
         ),
         kl_overrides=NO_ACTOR_KL,
     ),
@@ -119,7 +115,6 @@ METHODS = {
         "verl.trainer.main_atod",
         needs_teacher=True,
         overrides=(
-            "+algorithm.sod.use_external_teacher=true",
             "+algorithm.atod.kl_coef=1.0",
             "+algorithm.atod.rl_coef=1.0",
             "+algorithm.atod.enable_coef_anneal=true",
@@ -153,7 +148,6 @@ METHODS = {
         "verl.trainer.main_sod",
         needs_teacher=True,
         overrides=(
-            "+algorithm.sod.use_external_teacher=true",
             "+algorithm.sod.mode=uniform",
             "+algorithm.sod.opd_only=false",
             "+algorithm.gtl.enable=true",

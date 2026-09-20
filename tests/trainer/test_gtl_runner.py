@@ -127,9 +127,6 @@ def test_atod_train_command_uses_the_atod_trainer(monkeypatch):
     command, _ = _build_command(args, 7)
     assert "verl.trainer.main_atod" in command
     assert "actor_rollout_ref.actor.use_kl_loss=false" in command
-    # atod reads its skills under algorithm.atod, not algorithm.sod.
-    assert any("+algorithm.atod.skills_dir=" in value for value in command)
-    assert not any("+algorithm.sod.skills_dir=" in value for value in command)
 
 
 def test_sod_train_command_uses_the_stepwise_mode(monkeypatch):
@@ -142,7 +139,6 @@ def test_sod_train_command_uses_the_stepwise_mode(monkeypatch):
     command, _ = _build_command(args, 7)
     assert "verl.trainer.main_sod" in command
     assert "+algorithm.sod.mode=stepwise" in command
-    assert any("+algorithm.sod.skills_dir=" in value for value in command)
 
 
 def test_teacher_baselines_receive_no_teacher_score(monkeypatch):
@@ -152,6 +148,18 @@ def test_teacher_baselines_receive_no_teacher_score(monkeypatch):
     for method_id in ("grpo_opd", "sod", "atod"):
         command = _gtl_train_command(monkeypatch, "alfworld", method_id, ALF_TEACHER)
         assert not any("gtl.teacher_score" in value for value in command), method_id
+
+
+def test_no_method_carries_skill_or_self_distillation_config(monkeypatch):
+    # The skill-conditioned self-distillation line (SDAR/RLSD) is gone: the
+    # teacher is always a separate model served by the RefPolicy worker.  A
+    # ``skills_dir`` or ``use_external_teacher`` override reappearing here would
+    # mean the dead branch has been wired back in.
+    for method_id in ("grpo_opd", "sod", "atod", "global-2"):
+        command = _gtl_train_command(monkeypatch, "alfworld", method_id, ALF_TEACHER)
+        assert not any("skills_dir" in value for value in command), method_id
+        assert not any("skill_all" in value for value in command), method_id
+        assert not any("use_external_teacher" in value for value in command), method_id
 
 
 def test_prompt_only_is_eval_only():
@@ -201,7 +209,6 @@ def test_sod_and_grpo_opd_differ_in_mode_only():
     assert "+algorithm.sod.mode=uniform" in grpo_opd
     assert "+algorithm.sod.mode=stepwise" in sod
     shared = set(grpo_opd) & set(sod)
-    assert "+algorithm.sod.use_external_teacher=true" in shared
     assert "+algorithm.sod.opd_only=false" in shared
     assert "+algorithm.sod.opd_coef=1.0" in shared
 

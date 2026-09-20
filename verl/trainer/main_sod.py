@@ -5,8 +5,6 @@ SOD uses an external teacher model to provide distillation signal via
 token-level advantage modification. Supports two modes:
   - "stepwise" (SOD): Step-wise adaptive weights for multi-turn agent tasks.
   - "gated" (OPD): Sigmoid-gated per-sample β weight.
-
-When algorithm.sod.use_external_teacher=False, falls back to SDAR self-distillation.
 """
 
 import hydra
@@ -41,7 +39,7 @@ class SODTaskRunner:
     def run(self, config):
         from pprint import pprint
 
-        from omegaconf import OmegaConf, open_dict
+        from omegaconf import OmegaConf
 
         from verl.utils.fs import copy_to_local
 
@@ -49,14 +47,6 @@ class SODTaskRunner:
         OmegaConf.resolve(config)
 
         sod_cfg = config.algorithm.get("sod", {})
-        use_external_teacher = sod_cfg.get("use_external_teacher", False)
-
-        # If using external teacher with SDAR loss as fallback, configure it
-        if not use_external_teacher:
-            with open_dict(config):
-                config.actor_rollout_ref.actor.use_sdar_loss = True
-                config.actor_rollout_ref.actor.sdar_loss_coef = sod_cfg.get("sdar_coef", 0.1)
-                config.actor_rollout_ref.actor.sdar_gate_beta = sod_cfg.get("gate_beta", 5.0)
 
         local_path = copy_to_local(
             config.actor_rollout_ref.model.path,
@@ -73,10 +63,9 @@ class SODTaskRunner:
         tokenizer = hf_tokenizer(local_path, trust_remote_code=trust_remote_code)
         processor = hf_processor(local_path, trust_remote_code=trust_remote_code, use_fast=True)
 
-        if use_external_teacher:
-            from verl.trainer.ppo.vocab_compat import configure_teacher_vocab_limit
+        from verl.trainer.ppo.vocab_compat import configure_teacher_vocab_limit
 
-            configure_teacher_vocab_limit(config, tokenizer)
+        configure_teacher_vocab_limit(config, tokenizer)
 
         if config.actor_rollout_ref.rollout.name in ["vllm"]:
             from verl.utils.vllm_utils import is_version_ge
@@ -134,11 +123,9 @@ class SODTaskRunner:
             role_worker_mapping[Role.RewardModel] = ray.remote(RewardModelWorker)
             mapping[Role.RewardModel] = global_pool_id
 
-        # ---- SOD: Always create RefPolicy when using external teacher ----
-        # Also create if use_kl_in_reward or use_kl_loss is set (original behavior)
-        if use_external_teacher or config.algorithm.use_kl_in_reward or config.actor_rollout_ref.actor.use_kl_loss:
-            role_worker_mapping[Role.RefPolicy] = ray.remote(actor_rollout_cls)
-            mapping[Role.RefPolicy] = global_pool_id
+        # The teacher is served by the RefPolicy worker, so it is always created.
+        role_worker_mapping[Role.RefPolicy] = ray.remote(actor_rollout_cls)
+        mapping[Role.RefPolicy] = global_pool_id
 
         reward_manager_name = config.reward_model.get("reward_manager", "episode")
         if reward_manager_name == "episode":
@@ -169,30 +156,14 @@ class SODTaskRunner:
         val_dataset = create_rl_dataset(config.data.val_files, config.data, tokenizer, processor)
         train_sampler = create_rl_sampler(config.data, train_dataset)
 
-        # Built unconditionally, so skill_mapping.json must exist and parse for any
-        # main_sod method to start -- but the skill TEXT is only consumed by the SDAR
-        # self-distillation fallback, i.e. when use_external_teacher is false. Every
-        # arm reported in the paper uses an external teacher, so for those runs
-        # configs/skills/ is a structural requirement and not a source of supervision.
-        from verl.trainer.ppo.rlsd_utils import SkillProvider
-
-        skills_dir = sod_cfg.get("skills_dir", "configs/skills/alfworld")
-        skill_all = sod_cfg.get("skill_all", False)
-        skill_provider = SkillProvider(skills_dir=skills_dir, skill_all=skill_all)
-
         # Print SOD configuration
-        print(f"[SOD] use_external_teacher: {use_external_teacher}")
+        teacher_path = config.actor_rollout_ref.ref.get("model", {}).get("path", config.actor_rollout_ref.model.path)
         print(f"[SOD] mode: {sod_cfg.get('mode', 'stepwise')}")
-        if use_external_teacher:
-            teacher_path = config.actor_rollout_ref.ref.get("model", {}).get("path", config.actor_rollout_ref.model.path)
-            print(f"[SOD] Teacher model path: {teacher_path}")
-            print(f"[SOD] Student model path: {config.actor_rollout_ref.model.path}")
-            print(f"[SOD] opd_coef: {sod_cfg.get('opd_coef', 1.0)}")
-            print(f"[SOD] epsilon: {sod_cfg.get('epsilon', 1e-6)}")
-            print(f"[SOD] delta: {sod_cfg.get('delta', 0.5)}")
-        else:
-            print(f"[SOD] Fallback to SDAR self-distillation")
-            print(f"[SOD] Skills dir: {skills_dir}")
+        print(f"[SOD] Teacher model path: {teacher_path}")
+        print(f"[SOD] Student model path: {config.actor_rollout_ref.model.path}")
+        print(f"[SOD] opd_coef: {sod_cfg.get('opd_coef', 1.0)}")
+        print(f"[SOD] epsilon: {sod_cfg.get('epsilon', 1e-6)}")
+        print(f"[SOD] delta: {sod_cfg.get('delta', 0.5)}")
 
         from verl.trainer.ppo.sod_ray_trainer import SODRayTrainer
 
@@ -213,7 +184,6 @@ class SODTaskRunner:
             traj_collector=traj_collector,
             envs=envs,
             val_envs=val_envs,
-            skill_provider=skill_provider,
         )
         trainer.init_workers()
         trainer.fit()

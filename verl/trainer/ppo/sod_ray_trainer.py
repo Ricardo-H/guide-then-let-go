@@ -1,18 +1,10 @@
 """
 SOD (Step-wise On-policy Distillation) Trainer.
 
-Extends RLSDRayTrainer to support:
-1. External teacher model via RefPolicy worker (instead of self-distillation).
-2. SOD/OPD advantage modification (instead of auxiliary loss).
-
-When use_external_teacher=True:
-  - Teacher log-probs come from an independent RefPolicy worker loaded from
-    a separate model path (config: actor_rollout_ref.ref.model.path).
-  - Distillation is done via token-level advantage modification, NOT auxiliary loss.
-
-When use_external_teacher=False:
-  - Falls back to original SDAR/SkillSD behavior (self-distillation with
-    privileged skill information).
+Teacher log-probs come from an independent RefPolicy worker loaded from a
+separate model path (``actor_rollout_ref.ref.model.path``), and the
+distillation signal is applied by modifying token-level advantages rather
+than by an auxiliary loss.
 """
 
 from pprint import pprint
@@ -36,8 +28,6 @@ from verl.trainer.ppo.ray_trainer import (
     compute_response_mask,
 )
 from verl.trainer.ppo.reward import compute_reward, compute_reward_async
-from verl.trainer.ppo.rlsd_utils import SkillProvider
-from verl.trainer.ppo.rlsd_ray_trainer import RLSDRayTrainer, build_teacher_batch
 from verl.trainer.ppo.sod_utils import compute_opd_advantage, compute_per_turn_disagreement_entropy
 from verl.utils.metric import reduce_metrics
 from verl.utils.torch_functional import masked_mean
@@ -50,24 +40,18 @@ from verl.trainer.ppo.metric_utils import (
 from agent_system.multi_turn_rollout import adjust_batch
 
 
-class SODRayTrainer(RLSDRayTrainer):
+class SODRayTrainer(RayPPOTrainer):
     """
-    SOD trainer that supports both:
-    - External teacher model distillation (SOD/OPD mode)
-    - Self-distillation with privileged info (original SDAR/RLSD mode, fallback)
+    GRPO plus a distillation term against an external teacher.
 
-    When use_external_teacher=True:
-      - Teacher log-probs are obtained from the RefPolicy worker
-      - Advantages are modified with OPD/SOD signal (no auxiliary loss)
-    When use_external_teacher=False:
-      - Falls back to original SDAR self-distillation behavior
+    Teacher log-probs come from the RefPolicy worker; the distillation signal
+    enters through the advantages (OPD/SOD), not through an auxiliary loss.
     """
 
-    def __init__(self, *args, skill_provider: SkillProvider = None, **kwargs):
-        super().__init__(*args, skill_provider=skill_provider, **kwargs)
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
         # SOD config
         sod_cfg = self.config.algorithm.get("sod", {})
-        self.use_external_teacher = sod_cfg.get("use_external_teacher", False)
         self.sod_mode = sod_cfg.get("mode", "stepwise")  # "stepwise" or "gated"
         # Step-wise OPD parameters
         self.sod_opd_coef = sod_cfg.get("opd_coef", 1.0)
@@ -180,47 +164,38 @@ class SODRayTrainer(RLSDRayTrainer):
 
     def _compute_teacher_log_probs(self, batch: DataProto) -> torch.Tensor:
         """
-        Compute teacher log probs.
-
-        If use_external_teacher=True: use RefPolicy worker (independent teacher model).
-        If use_external_teacher=False: use same actor with privileged skill info (original SDAR).
+        Compute teacher log probs from the RefPolicy worker, which holds the
+        external teacher model.
         """
-        if self.use_external_teacher:
-            # Use the independent reference policy (teacher) model
-            assert self.use_reference_policy, (
-                "[SOD] use_external_teacher=True requires RefPolicy worker. "
-                "Make sure actor_rollout_ref.ref.model.path is set and "
-                "algorithm.sod.use_external_teacher=True triggers RefPolicy creation."
-            )
-            # Vocabulary out-of-range guard for the teacher forward pass.
-            #
-            # A larger student can emit token IDs the teacher has no embedding row
-            # for (e.g. student vocab 152064 > teacher vocab 151936).  The rollout
-            # side is handled by ``verl.trainer.ppo.vocab_compat``, but that only
-            # constrains vLLM sampling -- the teacher forward runs through the
-            # FSDP + flash-attention path and bypasses it entirely.  An ID at or
-            # above the teacher vocab size then indexes past its embedding table,
-            # which surfaces as a CUDA device-side assert: the driver wedges and
-            # ``ray.get()`` hangs looking alive rather than raising.
-            #
-            # So clamp out-of-range IDs to 0 (pad) for the teacher forward only.
-            # The student keeps training on the original ``input_ids`` -- they are
-            # restored immediately afterwards, see _restore_ids_after_teacher.
-            batch = self._clamp_ids_for_teacher(batch)
-            try:
-                if not self.ref_in_actor:
-                    ref_output = self.ref_policy_wg.compute_ref_log_prob(batch)
-                else:
-                    ref_output = self.actor_rollout_wg.compute_ref_log_prob(batch)
-            finally:
-                # Restore whether or not the teacher forward succeeded, so clamped
-                # IDs can never leak into student training.
-                self._restore_ids_after_teacher(batch)
-            teacher_log_probs = ref_output.batch["ref_log_prob"]
-            return teacher_log_probs
-        else:
-            # Original SDAR self-distillation path
-            return super()._compute_teacher_log_probs(batch)
+        assert self.use_reference_policy, (
+            "[SOD] a teacher is required; set actor_rollout_ref.ref.model.path "
+            "so the RefPolicy worker is created."
+        )
+        # Vocabulary out-of-range guard for the teacher forward pass.
+        #
+        # A larger student can emit token IDs the teacher has no embedding row
+        # for (e.g. student vocab 152064 > teacher vocab 151936).  The rollout
+        # side is handled by ``verl.trainer.ppo.vocab_compat``, but that only
+        # constrains vLLM sampling -- the teacher forward runs through the
+        # FSDP + flash-attention path and bypasses it entirely.  An ID at or
+        # above the teacher vocab size then indexes past its embedding table,
+        # which surfaces as a CUDA device-side assert: the driver wedges and
+        # ``ray.get()`` hangs looking alive rather than raising.
+        #
+        # So clamp out-of-range IDs to 0 (pad) for the teacher forward only.
+        # The student keeps training on the original ``input_ids`` -- they are
+        # restored immediately afterwards, see _restore_ids_after_teacher.
+        batch = self._clamp_ids_for_teacher(batch)
+        try:
+            if not self.ref_in_actor:
+                ref_output = self.ref_policy_wg.compute_ref_log_prob(batch)
+            else:
+                ref_output = self.actor_rollout_wg.compute_ref_log_prob(batch)
+        finally:
+            # Restore whether or not the teacher forward succeeded, so clamped
+            # IDs can never leak into student training.
+            self._restore_ids_after_teacher(batch)
+        return ref_output.batch["ref_log_prob"]
 
     def _clamp_ids_for_teacher(self, batch: DataProto) -> DataProto:
         """Clamp token IDs above the teacher vocabulary to 0, in place on a copy.
@@ -303,14 +278,8 @@ class SODRayTrainer(RLSDRayTrainer):
 
     def fit(self):
         """
-        The training loop of SOD.
-
-        Key differences from SkillSD/SDAR:
-        - When use_external_teacher=True:
-          * Teacher log-probs come from RefPolicy (not same actor with skills)
-          * Distillation is done by modifying advantages (not auxiliary loss)
-        - When use_external_teacher=False:
-          * Falls back to original SkillSD/SDAR behavior
+        The training loop of SOD: GRPO with the teacher log-probs from the
+        RefPolicy worker folded into the token-level advantages.
         """
         from omegaconf import OmegaConf
         from verl.utils.tracking import Tracking
@@ -334,8 +303,7 @@ class SODRayTrainer(RLSDRayTrainer):
             if self.config.trainer.get("val_only", False):
                 return
 
-        desc = "SOD Training" if self.use_external_teacher else "SDAR Training (fallback)"
-        progress_bar = tqdm(total=self.total_training_steps, initial=self.global_steps, desc=desc)
+        progress_bar = tqdm(total=self.total_training_steps, initial=self.global_steps, desc="SOD Training")
         self.global_steps += 1
         last_val_metrics = None
 
@@ -427,16 +395,6 @@ class SODRayTrainer(RLSDRayTrainer):
                     if self.gtl_enabled:
                         metrics["gtl/teacher_forward_skipped"] = float(teacher_handed_off)
 
-                    # Standard KL ref policy (if enabled separately for KL penalty/loss)
-                    if self.use_reference_policy and not self.use_external_teacher:
-                        # Only compute ref separately if NOT already used as teacher
-                        with _timer("ref", timing_raw):
-                            if not self.ref_in_actor:
-                                ref_log_prob = self.ref_policy_wg.compute_ref_log_prob(batch)
-                            else:
-                                ref_log_prob = self.actor_rollout_wg.compute_ref_log_prob(batch)
-                            batch = batch.union(ref_log_prob)
-
                     if self.use_critic:
                         with _timer("values", timing_raw):
                             values = self.critic_wg.compute_values(batch)
@@ -489,177 +447,155 @@ class SODRayTrainer(RLSDRayTrainer):
                         )
 
                         # ---- SOD: Modify advantages with OPD signal ----
-                        if self.use_external_teacher:
-                            response_mask = batch.batch["response_mask"]
-                            student_log_probs = batch.batch["old_log_probs"]
-                            teacher_lp = batch.batch["teacher_log_probs"]
-                            grpo_adv = batch.batch["advantages"]
+                        response_mask = batch.batch["response_mask"]
+                        student_log_probs = batch.batch["old_log_probs"]
+                        teacher_lp = batch.batch["teacher_log_probs"]
+                        grpo_adv = batch.batch["advantages"]
 
-                            # Extract trajectory grouping info (used by stepwise mode)
-                            traj_uids = batch.non_tensor_batch.get("traj_uid", None)
-                            turn_steps = batch.non_tensor_batch.get("turn_step", None)
-                            if traj_uids is not None:
-                                traj_uids = list(traj_uids)
-                            if turn_steps is not None:
-                                turn_steps = list(turn_steps)
+                        # Extract trajectory grouping info (used by stepwise mode)
+                        traj_uids = batch.non_tensor_batch.get("traj_uid", None)
+                        turn_steps = batch.non_tensor_batch.get("turn_step", None)
+                        if traj_uids is not None:
+                            traj_uids = list(traj_uids)
+                        if turn_steps is not None:
+                            turn_steps = list(turn_steps)
 
-                            # Capability-gate inputs: per-sample terminal reward
-                            # (outcome label) and task/prompt uid (groups trajectories).
-                            traj_outcomes = batch.batch["token_level_scores"].detach().sum(-1)
-                            task_uids = batch.non_tensor_batch.get("uid", None)
-                            if task_uids is not None:
-                                task_uids = list(task_uids)
+                        # Capability-gate inputs: per-sample terminal reward
+                        # (outcome label) and task/prompt uid (groups trajectories).
+                        traj_outcomes = batch.batch["token_level_scores"].detach().sum(-1)
+                        task_uids = batch.non_tensor_batch.get("uid", None)
+                        if task_uids is not None:
+                            task_uids = list(task_uids)
 
-                            if self.gtl_enabled:
-                                terminal_score = batch.batch["token_level_scores"].detach().sum(-1)
-                                # freeze_q pins the global gate open so a local-component
-                                # ablation measures the local term alone (the schedule is
-                                # still advanced elsewhere, it just does not modulate here).
-                                q_applied = (
-                                    self.gtl_lambda_max
-                                    if self.gtl_freeze_q
-                                    else self.gtl_schedule.value() * self.gtl_lambda_max
-                                )
-                                if self.gtl_use_gate or self.gtl_use_shape:
-                                    from verl.trainer.ppo.gtl_gated_soft import modulated_row_weights
+                        if self.gtl_enabled:
+                            terminal_score = batch.batch["token_level_scores"].detach().sum(-1)
+                            # freeze_q pins the global gate open so a local-component
+                            # ablation measures the local term alone (the schedule is
+                            # still advanced elsewhere, it just does not modulate here).
+                            q_applied = (
+                                self.gtl_lambda_max
+                                if self.gtl_freeze_q
+                                else self.gtl_schedule.value() * self.gtl_lambda_max
+                            )
+                            if self.gtl_use_gate or self.gtl_use_shape:
+                                from verl.trainer.ppo.gtl_gated_soft import modulated_row_weights
 
-                                    mod_result = modulated_row_weights(
-                                        student_log_probs=student_log_probs,
-                                        teacher_log_probs=teacher_lp,
-                                        response_mask=response_mask,
-                                        terminal_outcome=terminal_score,
-                                        traj_uids=traj_uids,
-                                        task_uids=task_uids,
-                                        turn_steps=turn_steps,
-                                        q_applied=q_applied,
-                                        use_gate=self.gtl_use_gate,
-                                        use_shape=self.gtl_use_shape,
-                                        cap_kappa=self.gtl_cap_kappa,
-                                        cap_gate_level=self.gtl_cap_gate_level,
-                                        cap_gate_default=self.gtl_cap_gate_default,
-                                        cap_success_thresh=self.gtl_cap_success_thresh,
-                                        dbar_eps=self.gtl_dbar_eps,
-                                        shape_mode=self.gtl_shape_mode,
-                                        shape_c=self.gtl_shape_c,
-                                        shape_normalize=self.gtl_shape_normalize,
-                                        shape_shuffle=self.gtl_shape_shuffle,
-                                        cap_residualize_turn=self.gtl_cap_residualize_turn,
-                                        cap_turn_bucket=self.gtl_cap_turn_bucket,
-                                        keep_pass_rate=self.gtl_keep_pass_rate,
-                                        row_uid=batch.non_tensor_batch.get("uid", None),
-                                        lambda_max=self.gtl_lambda_max,
-                                        score_mode=self.gtl_score_mode,
-                                        teacher_score=self.gtl_teacher_score,
-                                        score_temp=self.gtl_score_temp,
-                                        return_per_turn=self.gtl_dump_per_turn,
-                                    )
-                                    batch.batch["gtl_kd_row_w"] = mod_result["row_weight"].to(
-                                        batch.batch["responses"].device, dtype=torch.float32
-                                    )
-                                    metrics["gtl/q_applied"] = q_applied
-                                    metrics.update(mod_result["metrics"])
-                                    if self.gtl_dump_per_turn and "per_turn" in mod_result:
-                                        self._dump_gtl_per_turn(mod_result["per_turn"])
-                                else:
-                                    from verl.trainer.ppo.gtl_gated_soft import gated_soft_weights
-
-                                    gtl_result = gated_soft_weights(
-                                        batch.non_tensor_batch["uid"],
-                                        batch.non_tensor_batch["traj_uid"],
-                                        terminal_score,
-                                        q_applied=q_applied,
-                                        lambda_max=self.gtl_lambda_max,
-                                        score_mode=self.gtl_score_mode,
-                                        teacher_score=self.gtl_teacher_score,
-                                        score_temp=self.gtl_score_temp,
-                                    )
-                                    row_w = gtl_result["row_weight"]
-                                    if self.gtl_score_mode != "legacy":
-                                        # Pure per-group local term: apply the global gate here.
-                                        row_w = row_w * float(q_applied)
-                                        metrics["gtl/local_score_mean"] = (
-                                            gtl_result["group_score"].mean().item()
-                                        )
-                                        metrics["gtl/local_zero_frac"] = (
-                                            (gtl_result["group_score"] <= 1e-9).double().mean().item()
-                                        )
-                                    batch.batch["gtl_kd_row_w"] = row_w.to(
-                                        batch.batch["responses"].device, dtype=torch.float32
-                                    )
-                                    metrics["gtl/q_applied"] = q_applied
-                                    metrics["gtl/group_weight_mean"] = gtl_result["group_weight"].mean().item()
-                                    metrics["gtl/group_pass_rate_mean"] = gtl_result["group_pass_rate"].mean().item()
-                                # After the handoff the KD term must be EXACTLY zero,
-                                # not "zero because q happens to multiply through".
-                                # Enforce it on the tensor so no local mode can leak a
-                                # nonzero weight against the stand-in teacher.
-                                if teacher_handed_off:
-                                    batch.batch["gtl_kd_row_w"] = torch.zeros_like(
-                                        batch.batch["gtl_kd_row_w"]
-                                    )
-                                    metrics["gtl/q_applied"] = 0.0
-                            else:
-                                modified_adv, sod_metrics = compute_opd_advantage(
-                                    grpo_advantages=grpo_adv,
+                                mod_result = modulated_row_weights(
                                     student_log_probs=student_log_probs,
                                     teacher_log_probs=teacher_lp,
                                     response_mask=response_mask,
-                                    mode=self.sod_mode,
-                                    gamma=self.sod_gamma,
-                                    beta_min=self.sod_beta_min,
-                                    beta_max=self.sod_beta_max,
-                                    opd_coef=self.sod_opd_coef,
-                                    epsilon=self.sod_epsilon,
-                                    delta=self.sod_delta,
-                                    opd_only=self.sod_opd_only,
-                                    tau=self.sod_tau,
-                                    use_outcome_factor=self.sod_use_outcome_factor,
-                                    cap_kappa=self.sod_cap_kappa,
-                                    cap_gate_level=self.sod_cap_gate_level,
-                                    cap_gate_default=self.sod_cap_gate_default,
-                                    cap_success_thresh=self.sod_cap_success_thresh,
-                                    traj_outcomes=traj_outcomes,
-                                    task_uids=task_uids,
+                                    terminal_outcome=terminal_score,
                                     traj_uids=traj_uids,
+                                    task_uids=task_uids,
                                     turn_steps=turn_steps,
+                                    q_applied=q_applied,
+                                    use_gate=self.gtl_use_gate,
+                                    use_shape=self.gtl_use_shape,
+                                    cap_kappa=self.gtl_cap_kappa,
+                                    cap_gate_level=self.gtl_cap_gate_level,
+                                    cap_gate_default=self.gtl_cap_gate_default,
+                                    cap_success_thresh=self.gtl_cap_success_thresh,
+                                    dbar_eps=self.gtl_dbar_eps,
+                                    shape_mode=self.gtl_shape_mode,
+                                    shape_c=self.gtl_shape_c,
+                                    shape_normalize=self.gtl_shape_normalize,
+                                    shape_shuffle=self.gtl_shape_shuffle,
+                                    cap_residualize_turn=self.gtl_cap_residualize_turn,
+                                    cap_turn_bucket=self.gtl_cap_turn_bucket,
+                                    keep_pass_rate=self.gtl_keep_pass_rate,
+                                    row_uid=batch.non_tensor_batch.get("uid", None),
+                                    lambda_max=self.gtl_lambda_max,
+                                    score_mode=self.gtl_score_mode,
+                                    teacher_score=self.gtl_teacher_score,
+                                    score_temp=self.gtl_score_temp,
+                                    return_per_turn=self.gtl_dump_per_turn,
                                 )
-                                batch.batch["advantages"] = modified_adv
-                                metrics.update(sod_metrics)
+                                batch.batch["gtl_kd_row_w"] = mod_result["row_weight"].to(
+                                    batch.batch["responses"].device, dtype=torch.float32
+                                )
+                                metrics["gtl/q_applied"] = q_applied
+                                metrics.update(mod_result["metrics"])
+                                if self.gtl_dump_per_turn and "per_turn" in mod_result:
+                                    self._dump_gtl_per_turn(mod_result["per_turn"])
+                            else:
+                                from verl.trainer.ppo.gtl_gated_soft import gated_soft_weights
 
-                            # Log teacher-student gap
-                            delta_t = (teacher_lp - student_log_probs) * response_mask
-                            metrics["sod/teacher_student_gap_mean"] = masked_mean(delta_t, response_mask).item()
-                            metrics["sod/teacher_student_gap_std"] = masked_mean(delta_t ** 2, response_mask).sqrt().item()
-
-                            # ---- Per-turn disagreement proxy d_k & entropy proxies h_k ----
-                            metrics.update(compute_per_turn_disagreement_entropy(
-                                student_log_probs=student_log_probs,
-                                teacher_log_probs=teacher_lp,
-                                response_mask=response_mask,
-                                turn_steps=turn_steps,
-                                prefix="sod_turn",
-                            ))
+                                gtl_result = gated_soft_weights(
+                                    batch.non_tensor_batch["uid"],
+                                    batch.non_tensor_batch["traj_uid"],
+                                    terminal_score,
+                                    q_applied=q_applied,
+                                    lambda_max=self.gtl_lambda_max,
+                                    score_mode=self.gtl_score_mode,
+                                    teacher_score=self.gtl_teacher_score,
+                                    score_temp=self.gtl_score_temp,
+                                )
+                                row_w = gtl_result["row_weight"]
+                                if self.gtl_score_mode != "legacy":
+                                    # Pure per-group local term: apply the global gate here.
+                                    row_w = row_w * float(q_applied)
+                                    metrics["gtl/local_score_mean"] = (
+                                        gtl_result["group_score"].mean().item()
+                                    )
+                                    metrics["gtl/local_zero_frac"] = (
+                                        (gtl_result["group_score"] <= 1e-9).double().mean().item()
+                                    )
+                                batch.batch["gtl_kd_row_w"] = row_w.to(
+                                    batch.batch["responses"].device, dtype=torch.float32
+                                )
+                                metrics["gtl/q_applied"] = q_applied
+                                metrics["gtl/group_weight_mean"] = gtl_result["group_weight"].mean().item()
+                                metrics["gtl/group_pass_rate_mean"] = gtl_result["group_pass_rate"].mean().item()
+                            # After the handoff the KD term must be EXACTLY zero,
+                            # not "zero because q happens to multiply through".
+                            # Enforce it on the tensor so no local mode can leak a
+                            # nonzero weight against the stand-in teacher.
+                            if teacher_handed_off:
+                                batch.batch["gtl_kd_row_w"] = torch.zeros_like(
+                                    batch.batch["gtl_kd_row_w"]
+                                )
+                                metrics["gtl/q_applied"] = 0.0
                         else:
-                            # Fallback: SDAR self-distillation (keep advantages unchanged,
-                            # distillation via auxiliary loss in update_policy)
-                            response_mask = batch.batch["response_mask"]
-                            student_log_probs = batch.batch["old_log_probs"]
-                            teacher_lp = batch.batch["teacher_log_probs"]
-                            delta_t = (teacher_lp - student_log_probs) * response_mask
-                            metrics["sdar/teacher_student_gap_mean"] = masked_mean(delta_t, response_mask).item()
-                            metrics["sdar/teacher_student_gap_std"] = masked_mean(delta_t ** 2, response_mask).sqrt().item()
-
-                            # ---- Per-turn disagreement proxy d_k & entropy proxies h_k ----
-                            fb_turn_steps = batch.non_tensor_batch.get("turn_step", None)
-                            if fb_turn_steps is not None:
-                                fb_turn_steps = list(fb_turn_steps)
-                            metrics.update(compute_per_turn_disagreement_entropy(
+                            modified_adv, sod_metrics = compute_opd_advantage(
+                                grpo_advantages=grpo_adv,
                                 student_log_probs=student_log_probs,
                                 teacher_log_probs=teacher_lp,
                                 response_mask=response_mask,
-                                turn_steps=fb_turn_steps,
-                                prefix="sdar_turn",
-                            ))
+                                mode=self.sod_mode,
+                                gamma=self.sod_gamma,
+                                beta_min=self.sod_beta_min,
+                                beta_max=self.sod_beta_max,
+                                opd_coef=self.sod_opd_coef,
+                                epsilon=self.sod_epsilon,
+                                delta=self.sod_delta,
+                                opd_only=self.sod_opd_only,
+                                tau=self.sod_tau,
+                                use_outcome_factor=self.sod_use_outcome_factor,
+                                cap_kappa=self.sod_cap_kappa,
+                                cap_gate_level=self.sod_cap_gate_level,
+                                cap_gate_default=self.sod_cap_gate_default,
+                                cap_success_thresh=self.sod_cap_success_thresh,
+                                traj_outcomes=traj_outcomes,
+                                task_uids=task_uids,
+                                traj_uids=traj_uids,
+                                turn_steps=turn_steps,
+                            )
+                            batch.batch["advantages"] = modified_adv
+                            metrics.update(sod_metrics)
+
+                        # Log teacher-student gap
+                        delta_t = (teacher_lp - student_log_probs) * response_mask
+                        metrics["sod/teacher_student_gap_mean"] = masked_mean(delta_t, response_mask).item()
+                        metrics["sod/teacher_student_gap_std"] = masked_mean(delta_t ** 2, response_mask).sqrt().item()
+
+                        # ---- Per-turn disagreement proxy d_k & entropy proxies h_k ----
+                        metrics.update(compute_per_turn_disagreement_entropy(
+                            student_log_probs=student_log_probs,
+                            teacher_log_probs=teacher_lp,
+                            response_mask=response_mask,
+                            turn_steps=turn_steps,
+                            prefix="sod_turn",
+                        ))
 
                     if self.use_critic:
                         with _timer("update_critic", timing_raw):

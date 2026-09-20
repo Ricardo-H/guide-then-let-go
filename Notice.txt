@@ -63,5 +63,3 @@ subdirectory carries its own license file, that file governs its contents.
   See agent_system/environments/env_package/SOURCE.md for the full provenance
   and a per-item diff.
 
-- SkillRL -- https://github.com/aiming-lab/SkillRL
-  Skill-conditioning prompts and mappings under configs/skills/.

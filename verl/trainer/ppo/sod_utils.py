@@ -70,7 +70,7 @@ def compute_per_turn_disagreement_entropy(
 ) -> dict:
     """Per-turn-index disagreement proxy d_k and entropy proxies h_k.
 
-    SDAR-aware: each sample corresponds to exactly one agent turn, and its
+    Per-turn batch layout: each sample corresponds to exactly one agent turn, and its
     turn index within the trajectory is given by ``turn_steps`` (0-indexed).
 
     Per sample i, over valid response tokens (response_mask > 0):
@@ -201,7 +201,7 @@ def compute_stepwise_opd_weights(
 ) -> tuple[torch.Tensor, list[dict]]:
     """Compute per-token step-wise OPD weights w_k for each trajectory.
 
-    SDAR-aware: each sample = one turn. Trajectories are grouped by `traj_uids`.
+    Per-turn batch layout: each sample = one turn. Trajectories are grouped by `traj_uids`.
 
     For each trajectory τ:
       1. Compute d_k = mean(|log π_θ - log π_teacher|) per turn k.
@@ -756,7 +756,7 @@ def compute_opd_advantage(
     cap_success_thresh: float = 0.0,
     traj_outcomes: Optional[torch.Tensor] = None,
     task_uids: Optional[list] = None,
-    # SDAR-specific: per-sample trajectory grouping (used by stepwise mode)
+    # Per-turn batch layout: per-sample trajectory grouping (used by stepwise mode)
     traj_uids: Optional[list] = None,
     turn_steps: Optional[list] = None,
 ) -> tuple[torch.Tensor, dict]:

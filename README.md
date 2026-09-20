@@ -199,10 +199,9 @@ ${GTL_CHECKPOINT_ROOT}/<id>/global_step_<n>/actor/
 Built on [SDAR](https://github.com/ZJU-REAL/SDAR),
 [verl-agent](https://github.com/langfengQ/verl-agent),
 [veRL](https://github.com/volcengine/verl),
-[ALFWorld](https://github.com/alfworld/alfworld),
-[WebShop](https://github.com/princeton-nlp/WebShop) and
-[SkillRL](https://github.com/aiming-lab/SkillRL). What was vendored from where,
-and what was changed, is recorded in
+[ALFWorld](https://github.com/alfworld/alfworld) and
+[WebShop](https://github.com/princeton-nlp/WebShop). What was vendored from
+where, and what was changed, is recorded in
 [env_package/SOURCE.md](agent_system/environments/env_package/SOURCE.md).
 
 The ScienceWorld environment is based on

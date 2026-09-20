@@ -29,7 +29,6 @@ from verl.trainer.ppo.ray_trainer import (
     compute_response_mask,
 )
 from verl.trainer.ppo.reward import compute_reward, compute_reward_async
-from verl.trainer.ppo.rlsd_utils import SkillProvider
 from verl.trainer.ppo.sod_ray_trainer import SODRayTrainer
 from verl.trainer.ppo.atod_utils import compute_atod_advantage
 from verl.utils.metric import reduce_metrics
@@ -102,8 +101,6 @@ class ATODRayTrainer(SODRayTrainer):
         self.opd_gamma = atod_cfg.get("opd_gamma", 0.99)
         self.opd_length_normalization = atod_cfg.get("opd_length_normalization", True)
 
-        # Force external teacher
-        self.use_external_teacher = True
 
     def fit(self):
         from omegaconf import OmegaConf
@@ -259,7 +256,7 @@ class ATODRayTrainer(SODRayTrainer):
                         teacher_lp = batch.batch["teacher_log_probs"]
                         grpo_adv = batch.batch["advantages"]
 
-                        # Extract trajectory grouping info (SDAR stores each turn as one sample)
+                        # Extract trajectory grouping info (each turn is stored as one sample)
                         traj_uids = batch.non_tensor_batch.get("traj_uid", None)
                         turn_steps = batch.non_tensor_batch.get("turn_step", None)
                         if traj_uids is not None:

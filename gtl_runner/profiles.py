@@ -54,7 +54,6 @@ class DatasetProfile:
     max_prompt_length: int
     max_response_length: int
     project: str
-    skills: str
     eval_splits: tuple[str, ...]
     eval_grid: EvalGrid
     # Legacy 8-GPU Hydra overrides applied for training.  These are GPU-count
@@ -296,7 +295,6 @@ DATASET_PROFILES: dict[str, DatasetProfile] = {
         max_prompt_length=2048,
         max_response_length=512,
         project="gtl_alfworld",
-        skills="configs/skills/alfworld",
         eval_splits=("eval_in_distribution", "eval_out_of_distribution"),
         eval_grid=EvalGrid(
             env_seeds=(0,),
@@ -312,7 +310,6 @@ DATASET_PROFILES: dict[str, DatasetProfile] = {
         max_prompt_length=4096,
         max_response_length=1024,
         project="gtl_webshop",
-        skills="configs/skills/webshop",
         eval_splits=("default",),
         eval_grid=EvalGrid(
             env_seeds=(0, 1, 2, 3, 4),
@@ -346,7 +343,6 @@ DATASET_PROFILES: dict[str, DatasetProfile] = {
         max_prompt_length=6000,
         max_response_length=1024,
         project="gtl_sciworld",
-        skills="configs/skills/sciworld",
         # RLVMR's three generalisation levels, under the conventional seen/unseen
         # names (RLVMR's own Table 2 labels them Seen-L0 / Unseen-L1 / Unseen-L2,
         # so this is a renaming and not a different protocol).  ``seen`` evaluates
