@@ -11,7 +11,7 @@ ScienceWorld.
 |---|---|:--:|---|
 | ALFWorld | `agent_system/environments/env_package/alfworld` | Yes | **Supported / verified** |
 | WebShop | `agent_system/environments/env_package/webshop` | Yes | **Supported / verified** |
-| ScienceWorld | `agent_system/environments/env_package/sciworld` | Yes | **1.5B and 7B GRPO teachers trained to step 150, `p_T` measured and registered; managed evaluation running under the RLVMR caliber** |
+| ScienceWorld | `agent_system/environments/env_package/sciworld` | Yes | **1.5B and 7B GRPO teachers trained to step 150, `p_T` measured and registered; managed evaluation running under the RLVMR protocol** |
 
 ## What the error bars measure — read before comparing across tasks
 
@@ -166,7 +166,7 @@ single-task claim should say which axis it swept. Widening a task's grid is chea
      one batch. Our managed eval used `val_micro_batch_size=32`, i.e. four draws of 32,
      which is a third distinct sample.
 
-  The managed eval therefore defaults to their caliber
+  The managed eval therefore defaults to their protocol
   (`env.sciworld.rlvmr_eval_compat=true`, `rlvmr_val_pass=31`,
   `data.val_batch_size=128`): it reads their ordering, reproduces their per-worker
   draw, and advances to the pass their step-150 reading came from, so the two numbers
@@ -174,9 +174,8 @@ single-task claim should say which axis it swept. Widening a task's grid is chea
   `test_freq=5` + `val_before_train=True` + 150 steps (16-row parquet at
   `train_batch_size=16`, so one step per epoch). Implementation:
   `load_variations_idx(..., ordering='rlvmr')` and `rlvmr_variation_draw()`, pinned by
-  `tests/trainer/test_sciworld_sampling.py`. The caliber is recorded per run in the
-  manifest's `resolved_config.eval_caliber`; the three sciworld eval runs from before
-  2026-09-17 carry no such record and are the old caliber.
+  `tests/trainer/test_sciworld_sampling.py`. The protocol is recorded per run in the
+  manifest's `resolved_config.eval_protocol`.
 - **Training deliberately does NOT adopt their sampler.** Their `seed_i = seed + i` runs
   over all `env_num * group_n` workers, so a GRPO group's 8 rollouts each start on a
   different task (verified: 8 distinct tasks in every one of the 16 groups) and the
@@ -248,7 +247,7 @@ single-task claim should say which axis it swept. Widening a task's grid is chea
   `tests/trainer/test_gtl_runner.py::test_sciworld_env_step_limit_stays_above_max_steps`
   for the inequality, `tests/trainer/test_sciworld_success.py` for the success definition.
 - **Metrics.** `success_rate` (the simulator's own `isCompleted()`) is the headline and is
-  the signal the GTL global gate consumes, so `p_T` must be measured in the same caliber.
+  the signal the GTL global gate consumes, so `p_T` must be measured the same way.
   `rlvmr_success_rate` (`done and score > 0`) is reference only and is what compares to
   RLVMR Table 1. `sciworld_task_score` reports ScienceWorld's own 0-100 score normalized to
   0-1 for the ScienceWorld-paper / SwiftSage convention, carrying the last non-negative

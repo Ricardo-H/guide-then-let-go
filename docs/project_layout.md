@@ -11,15 +11,12 @@ packages and git-ignored runtime assets are siblings under one directory.
 ├── gtl_runner/          # Managed train/eval CLI -- the supported entry point
 ├── verl/                 # veRL-based trainers, workers, Hydra configuration
 ├── agent_system/         # Multi-turn rollout loop and the three task environments
-├── gigpo/                # GiGPO core (verl-agent)
-├── tools/                # Data-preprocessing utilities
 ├── configs/              # Skill documents + public environment dependency specs
 ├── scripts/              # Environment script and managed train/eval wrappers
 ├── tests/                # Managed-runtime and trainer regression tests
 ├── docs/                 # This documentation
-├── pyproject.toml        # Build config (distribution name: gtl)
+├── pyproject.toml        # Build backend
 ├── setup.py              # Dependency authority for the managed runtime
-├── requirements*.txt     # Dependency pins
 ├── LICENSE               # Apache 2.0
 ├── Notice.txt            # Attribution and third-party inventory
 └── README.md

@@ -195,7 +195,7 @@ on our ordering and our per-group draw:
     the same 128 variations twice.
   - env.sciworld.rlvmr_eval_compat defaults to false in ppo_trainer.yaml (a training run
     validates repeatedly and must keep re-drawing) and the managed eval CLI turns it on.
-    Each run records the caliber in its manifest under resolved_config.eval_caliber.
+    Each run records the protocol in its manifest under resolved_config.eval_protocol.
 
 Pinned by tests/trainer/test_sciworld_sampling.py, including a golden head of the
 step-150 sample so a refactor cannot quietly redefine which exam we sit.
@@ -258,7 +258,7 @@ std ~0, so the residual -0.1 divided by std drove critic/advantages/min to -1e5 
 the first 85 steps -- before the exploit began, hence probably still valid.  Two
 methodological consequences worth carrying: judge a ScienceWorld GRPO run at step >= ~130,
 never mid-plateau, and never compare a training episode/success_rate against RLVMR's
-Table 1, which is an eval-caliber number.
+Table 1, which is an eval-protocol number.
 
 The training-side rows come from RLVMR's examples/grpo_trainer/run_sciworld.sh. Every row
 is identical except generalization_level (argued above) and the success definition (argued

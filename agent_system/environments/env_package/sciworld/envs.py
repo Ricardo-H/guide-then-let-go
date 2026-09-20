@@ -375,7 +375,7 @@ class SciWorldEnvs(gym.Env):
 
         self._env_kwargs = dict(env_kwargs or {})
         self.variations_idx = self._env_kwargs.pop('variations_idx')
-        # RLVMR-compatible sampling is an EVAL-ONLY caliber; see reset().
+        # RLVMR-compatible sampling is EVAL-ONLY; see reset().
         self.rlvmr_sampling = bool(self._env_kwargs.pop('rlvmr_sampling', False))
         self.rlvmr_val_pass = int(self._env_kwargs.pop('rlvmr_val_pass', 1))
         if not self.variations_idx:

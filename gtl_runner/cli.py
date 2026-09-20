@@ -72,17 +72,11 @@ from gtl_runner.paths import (  # noqa: E402
 # dataset, so they are universal here rather than duplicated per profile.
 BASE_OVERRIDES: tuple[str, ...] = (
     "algorithm.adv_estimator=grpo",
-    # Cross-step group statistics: the mean/std population covers EVERY flattened
-    # row, so no row is normalized against statistics it is not part of.  With
-    # ``false`` the population is de-duplicated to one row per (uid, traj_uid)
-    # while normalization still runs over all rows (core_algos.py), so a
-    # later-turn row outside the population divides by a group std of ~0 and the
-    # advantage explodes to +-1e5 (measured: the -0.1 invalid-action penalty
-    # billed per row gives (-0.1 - 0) / 1e-6 = -1e5).  ``true`` is the measured
-    # better caliber on WebShop 1.5B, single GPU: eval success 0.619 against
-    # 0.495 for the equivalent cross_steps=false run, and 0.619 nearly matches
-    # the 8-GPU reference at 0.644.  ``false`` remains reachable as a user
-    # override for reproducing pre-2026-09-19 runs.
+    # Group mean/std are taken over EVERY flattened row, so no row is normalized
+    # against statistics it is not part of.  With ``false`` the population is
+    # de-duplicated to one row per (uid, traj_uid) while normalization still runs
+    # over all rows (core_algos.py), so a later-turn row outside the population
+    # divides by a group std of ~0 and the advantage explodes to +-1e5.
     "algorithm.compute_mean_std_cross_steps=true",
     "data.filter_overlong_prompts=true",
     "data.truncation=left",
@@ -91,9 +85,8 @@ BASE_OVERRIDES: tuple[str, ...] = (
     # The agent-system rollout drives every turn itself and never emits
     # ``loss_mask``; verl materializes it from ``response_mask``, so the two
     # branches of the advantage/loss mask are the same tensor here and this flag
-    # is inert on this stack.  It is set to the measured caliber's value anyway:
-    # the 0.619 run used ``false``, and a protocol unit should be pinned
-    # explicitly rather than left at a config default that might drift.
+    # is inert on this stack.  Pinned explicitly rather than left at a config
+    # default that might drift.
     "actor_rollout_ref.rollout.multi_turn.enable=false",
     "actor_rollout_ref.actor.optim.lr=1e-6",
     "actor_rollout_ref.model.use_remove_padding=true",
@@ -115,13 +108,12 @@ BASE_OVERRIDES: tuple[str, ...] = (
     "trainer.ray_wait_register_center_timeout=600",
 )
 
-#: ScienceWorld eval caliber. RLVMR ships no eval entry point: its published
+#: ScienceWorld eval protocol. RLVMR ships no eval entry point: its published
 #: ScienceWorld numbers are the ``val/success_rate`` readings of its own training
 #: run, and reproducing one item for item needs their variation-index ordering and
 #: their per-worker draw (see ``sciworld/envs.py``, ``rlvmr_variation_draw``). This
 #: is the default because comparison with their Table 1 is the only reason
-#: ScienceWorld is in this project. The three eval runs recorded before
-#: 2026-09-17 predate it and are NOT this caliber.
+#: ScienceWorld is in this project.
 RLVMR_EVAL_COMPAT = True
 #: Which of their validation passes to reproduce. They re-draw the eval set every
 #: pass (their pass 1 and pass 31 overlap by 8/128), so the pass number is part of
@@ -505,7 +497,7 @@ def _build_command(
             cmd.append(split_override)
         if args.dataset == "sciworld":
             # ScienceWorld exists here to be compared against RLVMR's Table 1, so the
-            # managed eval defaults to their caliber: their index ordering (ours is
+            # managed eval defaults to their protocol: their index ordering (ours is
             # set-equal but not order-equal, and the draw is by position) and their
             # per-worker draw, reproducing the exact 128 variations their step-150
             # validation pass scored.  Without this the two numbers score almost
@@ -580,11 +572,11 @@ def _val_batch_size(args: argparse.Namespace, profile) -> int:
     """The ``data.val_batch_size`` this invocation will use.
 
     Shared by the command builder and the manifest because the manifest records the
-    eval caliber, and a caliber record that can drift from the argv it claims to
-    describe is worse than no record at all.
+    eval protocol, and a record that can drift from the argv it claims to describe
+    is worse than no record at all.
 
     ``eval_val_batch_size`` wins over the microbatch default for datasets whose
-    caliber needs the whole eval set in one pass (ScienceWorld -- see the profile).
+    protocol needs the whole eval set in one pass (ScienceWorld -- see the profile).
     An explicit ``--val-micro-batch-size`` still wins over both, so the microbatch
     escape hatch stays available for a memory-constrained rerun.
     """
@@ -635,10 +627,9 @@ def _resolved_config(
         },
         "action_profile": list(ACTION_PROFILES[args.dataset]),
         "eval_point": {"env_seed": env_seed, "rollout_seed": rollout_seed, "split": split},
-        # The eval caliber, recorded per run so a number can never be read without
-        # it. ScienceWorld's pre-2026-09-17 eval runs carry no such record and are a
-        # different caliber (our index ordering, our per-group draw, 4x32 microbatches).
-        "eval_caliber": (
+        # The eval protocol, recorded per run so a number can never be read
+        # without it.
+        "eval_protocol": (
             {
                 "name": "rlvmr" if RLVMR_EVAL_COMPAT else "gtl",
                 "rlvmr_val_pass": RLVMR_VAL_PASS if RLVMR_EVAL_COMPAT else None,

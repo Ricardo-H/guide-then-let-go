@@ -92,10 +92,8 @@ def test_single_grpo_method_takes_cross_step_statistics(monkeypatch):
     assert "algorithm.zero_variance_advantage=true" not in command
 
 
-def test_managed_protocol_pins_the_three_caliber_flags():
-    # These three are one protocol unit and were measured together on WebShop
-    # 1.5B (0.619 eval success) against the previous caliber (0.495).  They must
-    # not drift apart silently.
+def test_managed_protocol_pins_the_three_rollout_flags():
+    # These three are one protocol unit and must not drift apart silently.
     assert "algorithm.compute_mean_std_cross_steps=true" in BASE_OVERRIDES
     assert "actor_rollout_ref.rollout.multi_turn.enable=false" in BASE_OVERRIDES
     for profile in DATASET_PROFILES.values():
@@ -466,7 +464,7 @@ def test_eval_uses_microbatch_val_batch_size(monkeypatch):
     assert get_profile("alfworld").eval_val_batch_size is None
 
 
-def test_sciworld_eval_uses_the_rlvmr_caliber(monkeypatch):
+def test_sciworld_eval_uses_the_rlvmr_protocol(monkeypatch):
     """ScienceWorld eval must reproduce RLVMR's validation sample, not just its argv.
 
     RLVMR ships no eval entry point: their Table 1 numbers are the val readings of
@@ -488,7 +486,7 @@ def test_sciworld_eval_uses_the_rlvmr_caliber(monkeypatch):
     assert get_profile("sciworld").eval_val_batch_size == 128
     assert f"env.sciworld.rlvmr_eval_compat={str(RLVMR_EVAL_COMPAT).lower()}" in command
     assert f"env.sciworld.rlvmr_val_pass={RLVMR_VAL_PASS}" in command
-    assert manifest["resolved_config"]["eval_caliber"] == {
+    assert manifest["resolved_config"]["eval_protocol"] == {
         "name": "rlvmr",
         "val_batch_size": 128,
         "rlvmr_val_pass": RLVMR_VAL_PASS,
@@ -510,11 +508,11 @@ def test_sciworld_training_keeps_our_own_sampler(monkeypatch):
     command, manifest = _build_command(args, 0, 0, None)
     assert not any("rlvmr_eval_compat" in item for item in command)
     assert not any("rlvmr_val_pass" in item for item in command)
-    assert manifest["resolved_config"]["eval_caliber"] is None
+    assert manifest["resolved_config"]["eval_protocol"] is None
 
 
-def test_other_datasets_never_see_the_rlvmr_caliber(monkeypatch):
-    """The caliber is a ScienceWorld concept; leaking it would be a silent no-op key."""
+def test_other_datasets_never_see_the_rlvmr_protocol(monkeypatch):
+    """The protocol is a ScienceWorld concept; leaking it would be a silent no-op key."""
     monkeypatch.setenv("WANDB_API_KEY", "key")
     for dataset, split in (("alfworld", "eval_in_distribution"), ("webshop", "default")):
         args = parse(
@@ -523,11 +521,11 @@ def test_other_datasets_never_see_the_rlvmr_caliber(monkeypatch):
         )
         command, manifest = _build_command(args, 0, 0, split)
         assert not any("rlvmr" in item for item in command)
-        assert manifest["resolved_config"]["eval_caliber"] is None
+        assert manifest["resolved_config"]["eval_protocol"] is None
 
 
 def test_sciworld_eval_microbatch_override_still_wins(monkeypatch):
-    """Keep the memory escape hatch, even though it leaves the RLVMR caliber.
+    """Keep the memory escape hatch, even though it leaves the RLVMR protocol.
 
     ``SciWorldEnvs.reset`` raises on the second reset under compat sampling, so this
     combination fails loudly at runtime rather than reporting a 4x-duplicated sample

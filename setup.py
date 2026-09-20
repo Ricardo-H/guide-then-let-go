@@ -44,32 +44,14 @@ install_requires = [
     "qwen-vl-utils[decord]",
 ]
 
-TEST_REQUIRES = ["pytest", "pre-commit", "py-spy"]
-PRIME_REQUIRES = ["pyext"]
-GEO_REQUIRES = ["mathruler"]
+TEST_REQUIRES = ["pytest", "py-spy"]
 GPU_REQUIRES = ["liger-kernel", "flash-attn"]
-MATH_REQUIRES = ["math-verify"]  # Add math-verify as an optional dependency
 VLLM_REQUIRES = ["tensordict>=0.8.0,<=0.10.0,!=0.9.0", "vllm>=0.8.5,<=0.11.0"]
-SGLANG_REQUIRES = [
-    "tensordict>=0.8.0,<=0.10.0,!=0.9.0",
-    "sglang[srt,openai]==0.5.5",
-    "torch==2.8.0",
-]
-TRL_REQUIRES = ["trl<=0.9.6"]
-MCORE_REQUIRES = ["mbridge"]
-TRANSFERQUEUE_REQUIRES = ["TransferQueue==0.1.2.dev0"]
 
 extras_require = {
     "test": TEST_REQUIRES,
-    "prime": PRIME_REQUIRES,
-    "geo": GEO_REQUIRES,
     "gpu": GPU_REQUIRES,
-    "math": MATH_REQUIRES,
     "vllm": VLLM_REQUIRES,
-    "sglang": SGLANG_REQUIRES,
-    "trl": TRL_REQUIRES,
-    "mcore": MCORE_REQUIRES,
-    "transferqueue": TRANSFERQUEUE_REQUIRES,
 }
 
 
@@ -80,11 +62,11 @@ setup(
     name="gtl",
     version=__version__,
     package_dir={"": "."},
-    packages=find_packages(where=".", include=["verl*", "agent_system*", "gigpo*", "gtl_runner*"]),
-    url="https://arxiv.org/abs/2606.27814",
+    packages=find_packages(where=".", include=["verl*", "agent_system*", "gtl_runner*"]),
     license="Apache 2.0",
     author="the Guide-Then-Let-Go authors",
     description="Guide, Then Let Go: outcome-gap annealed on-policy distillation for sparse-reward agentic RL",
+    python_requires=">=3.10",
     install_requires=install_requires,
     extras_require=extras_require,
     package_data={

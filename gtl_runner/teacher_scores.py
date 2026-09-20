@@ -126,7 +126,7 @@ TEACHER_SCORES: dict[tuple[str, str], TeacherScore] = {
     ),
     ("sciworld", "sciworld-teacher-1p5b-grpo-s0-v4"): TeacherScore(
         0.20625,
-        "ScienceWorld 1.5B teacher (150-step GRPO, penalty-off RLVMR caliber). "
+        "ScienceWorld 1.5B teacher (150-step GRPO, penalty-off RLVMR protocol). "
         "Mean episode/success_rate over teacher steps 146-150 = 37/22/30/20/23 of "
         "128 = 132/640. Steps 146-148 read as exact float64 from the offline W&B "
         "transaction log wandb/wandb/offline-run-20260916_214908-8dzd2nxm/"
@@ -148,7 +148,7 @@ TEACHER_SCORES: dict[tuple[str, str], TeacherScore] = {
         "derived from the jar), which is set-equal but NOT order-equal to RLVMR's "
         "checked-in copy; sampling reads that list by position, so regenerating the "
         "index into their order would silently shift every training draw and "
-        "invalidate this number. That is why the RLVMR-caliber eval reads their "
+        "invalidate this number. That is why the RLVMR-protocol eval reads their "
         "ordering on the VAL side only.",
     ),
 }

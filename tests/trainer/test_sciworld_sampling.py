@@ -90,7 +90,7 @@ def test_module_level_random_matches_instance(rlvmr_l0_test):
     The whole reconstruction rests on this: RLVMR's worker reseeds the GLOBAL
     ``random`` module, and we reproduce its stream with a ``random.Random`` instance
     so 128 streams can coexist in one process.  If CPython ever decoupled the two,
-    every RLVMR-caliber number would silently start scoring a different sample.
+    every RLVMR-protocol number would silently start scoring a different sample.
     """
     random.seed(1234)
     via_module = [random.choice(rlvmr_l0_test) for _ in range(5)]

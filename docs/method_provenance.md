@@ -67,14 +67,11 @@ With cross-steps enabled those two columns are expected to coincide, since the
 guard only ever fired on groups whose std < 1e-4 — a population cross-steps makes
 structurally empty.
 
-The three-flag caliber was measured end-to-end on WebShop 1.5B (5 environment
-seeds, 1 rollout seed): `cross_steps=true` + `multi_turn.enable=false` +
-`reuse_weights_across_turns=false` scores 0.619 eval success on a single GPU,
-against 0.495 for the `cross_steps=true` + `multi_turn.enable=true` +
-`reuse=true` variant at the same seed, and 0.644 for the original 8-GPU
-reference caliber. These three are one protocol unit — see
-`BASE_OVERRIDES` and the per-dataset `train_overrides`, and
-`tests/trainer/test_gtl_runner.py::test_managed_protocol_pins_the_three_caliber_flags`.
+`cross_steps=true`, `multi_turn.enable=false` and
+`reuse_weights_across_turns=false` are one protocol unit, applied to every method
+and dataset by the runner — see `BASE_OVERRIDES`, the per-dataset
+`train_overrides`, and
+`tests/trainer/test_gtl_runner.py::test_managed_protocol_pins_the_three_rollout_flags`.
 
 ScienceWorld sets `use_invalid_action_penalty=false`, so the trigger condition
 cannot occur there at all — the numbers stay comparable to RLVMR Table 1.

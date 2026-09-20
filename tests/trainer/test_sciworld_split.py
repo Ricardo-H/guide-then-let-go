@@ -107,7 +107,7 @@ def test_index_sets_match_but_order_differs(level):
     That is why ``load_variations_idx`` has an ``ordering`` argument at all.
 
     Asserting order INequality looks odd, but the alternative is worse: if someone
-    regenerates the index into their order, RLVMR-caliber eval silently becomes a
+    regenerates the index into their order, RLVMR-protocol eval silently becomes a
     no-op while every training-side ``p_T`` shifts under it. Then this test should
     fail and be deleted deliberately, not pass by accident.
     """

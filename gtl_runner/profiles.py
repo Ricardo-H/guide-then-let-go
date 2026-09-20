@@ -66,8 +66,8 @@ class DatasetProfile:
     # Validation is chunked into microbatches of this size so partial failures
     # preserve earlier microbatch results (see ``emit eval microbatches``).
     val_micro_batch_size: int = 32
-    # Datasets whose eval caliber requires the whole eval set in ONE batch set this
-    # instead, giving up the microbatch fault tolerance to buy comparability.
+    # Datasets whose eval protocol requires the whole eval set in ONE batch set
+    # this instead, giving up the microbatch fault tolerance to buy comparability.
     # ScienceWorld does: RLVMR's number comes from a single 128-episode validation
     # pass whose variation sample is drawn once per reset, so splitting it into
     # microbatches would either re-draw (a different sample than theirs) or repeat
@@ -203,8 +203,7 @@ WEB_TRAIN_OVERRIDES: tuple[str, ...] = (
     "actor_rollout_ref.rollout.gpu_memory_utilization=0.45",
     "actor_rollout_ref.rollout.enforce_eager=false",
     "actor_rollout_ref.rollout.free_cache_engine=false",
-    # Off -- see the ALFWorld profile's note.  This is the WebShop run the 0.619
-    # caliber was measured on.
+    # Off -- see the ALFWorld profile's note.
     "actor_rollout_ref.rollout.reuse_weights_across_turns=false",
     "env.webshop.use_small=true",
     "env.webshop.human_goals=false",
