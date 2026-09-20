@@ -50,9 +50,9 @@ for required in DATASET METHOD STUDENT TRAIN_CKPT RUN_ID; do
 done
 
 case "$DATASET" in
-  alfworld) PY="${ALFWORLD_ENV}/bin/python";;
-  webshop)  PY="${WEBSHOP_ENV}/bin/python";;
-  sciworld) PY="${SCIWORLD_ENV}/bin/python";;
+  alfworld) gtl_require_env "${ALFWORLD_ENV}" gtl;      PY="${ALFWORLD_ENV}/bin/python";;
+  webshop)  gtl_require_env "${WEBSHOP_ENV}" webshop;   PY="${WEBSHOP_ENV}/bin/python";;
+  sciworld) gtl_require_env "${SCIWORLD_ENV}" sciworld; PY="${SCIWORLD_ENV}/bin/python";;
   *) echo "unsupported dataset: $DATASET" >&2; exit 2;;
 esac
 

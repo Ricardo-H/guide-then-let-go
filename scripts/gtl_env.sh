@@ -78,3 +78,18 @@ mkdir -p \
     "${HF_HOME}" \
     "${PIP_CACHE_DIR}" \
     "${TORCH_EXTENSIONS_DIR}"
+
+# Every launcher execs an interpreter out of one of the prefixes above. If that
+# prefix was never built, `exec` fails with a bare "No such file or directory"
+# naming a path the reader has no reason to recognise -- and the most common way
+# to get there is to build the trainer env and miss that WebShop needs a second,
+# separate one. Defined as a function rather than a check at source time because
+# this file is also sourced interactively and must never exit the user's shell.
+gtl_require_env() {
+    local prefix="$1" build_arg="$2"
+    test -x "${prefix}/bin/python" || {
+        printf 'No Python environment at %s; build it with `scripts/gtl/build_env.sh %s`.\n' \
+            "${prefix}" "${build_arg}" >&2
+        exit 1
+    }
+}

@@ -15,6 +15,10 @@ case "${ENV_NAME}" in
       fi
       "${GTL_ENV}/bin/pip" install -e "${GTL_ROOT}[vllm]" alfworld==0.4.2 gymnasium==0.29.1 stable-baselines3==2.6.0
     fi
+    test -x "${GTL_ENV}/bin/python" || {
+      printf 'No ALFWorld/trainer environment at %s; build it with `build_env.sh gtl`.\n' "${GTL_ENV}" >&2
+      exit 1
+    }
     test -f "${GTL_ROOT}/agent_system/environments/env_package/alfworld/configs/config_tw.yaml"
     "${GTL_ENV}/bin/python" -c 'from agent_system.environments.env_package.alfworld import build_alfworld_envs, alfworld_projection; print("ALFWorld package OK")'
     ;;
@@ -24,7 +28,7 @@ case "${ENV_NAME}" in
       "${GTL_WEBSHOP_ENV}/bin/pip" install -e "${GTL_ROOT}[vllm]"
     fi
     test -x "${GTL_WEBSHOP_ENV}/bin/python" || {
-      printf 'WebShop requires a persistent Python environment at %s\n' "${GTL_WEBSHOP_ENV}" >&2
+      printf 'No WebShop environment at %s; build it with `build_env.sh webshop`.\n' "${GTL_WEBSHOP_ENV}" >&2
       exit 1
     }
     test -f "${GTL_ROOT}/agent_system/environments/env_package/webshop/webshop/setup.sh"
@@ -46,7 +50,7 @@ case "${ENV_NAME}" in
       "${SCIWORLD_ENV}/bin/pip" install scienceworld==1.2.3
     fi
     test -x "${SCIWORLD_ENV}/bin/python" || {
-      printf 'ScienceWorld requires a persistent Python environment at %s\n' "${SCIWORLD_ENV}" >&2
+      printf 'No ScienceWorld environment at %s; build it with `build_env.sh sciworld`.\n' "${SCIWORLD_ENV}" >&2
       exit 1
     }
     # ScienceWorld's simulator is a JVM process per env worker. java is not on the
