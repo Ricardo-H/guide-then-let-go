@@ -33,7 +33,7 @@ cover them skip rather than fail.
 
 ## Provenance
 
-Fetched 2026-09-16 from repository `Tencent/DigitalHuman`, commit
+Fetched from repository `Tencent/DigitalHuman`, commit
 `84a8581d51233477b4411c08f661e02603368f68` ("RLVMR Initial commit", 2025-08-09),
 path `RLVMR/code/agent_system/environments/env_package/sciworld/variations_idx/`.
 Paper: Zhang et al., *RLVMR: Reinforcement Learning with Verifiable
@@ -44,7 +44,7 @@ Meta-Reasoning Rewards for Robust Long-Horizon Agents*,
     sha256(L1_idx.json) = 93b80b653eb67b0802f18c5edfcf11ada2e689eacf886051ad79f382c59b4b3e
     sha256(L2_idx.json) = 6f96dd084dbc6d0de079d553d27473265e3f6851f279f91f64a5f23c1b277124
 
-These three files are byte-identical to the copies in the internal OPID tree
+These three files are byte-identical to the copies in the OPID checkout
 (`github.com/jinyangwu/OPID`), which is how we established that OPID's
 ScienceWorld wrapper is a verbatim vendoring of RLVMR's rather than original
 work — see `../../../SOURCE.md`.

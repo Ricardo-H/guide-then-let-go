@@ -1,50 +1,31 @@
-import importlib.util
-import os
-from pathlib import Path
-
 import pytest
 import torch
 
 from verl.trainer.ppo.gtl_gated_soft import GTLSchedule, gated_soft_weights, weighted_reverse_kl_loss
 
 
-# Parity references from the pre-release implementation. They are not part of
-# this repository; point GTL_LEGACY_TOOLS at a checkout that has them to run
-# the parity tests, otherwise they skip.
-_LEGACY_ROOT = Path(os.environ.get("GTL_LEGACY_TOOLS", "/nonexistent"))
-LEGACY = _LEGACY_ROOT / "g53" / "g53_q_adapter_v2.py"
-LEGACY_TEST = _LEGACY_ROOT / "g49" / "test_g49_gated_soft_v2.py"
+def test_gated_soft_weights_follow_the_legacy_formula():
+    """λ_g = q[a + (1-a)(1-pass_rate_g)], a = q/λ_max, broadcast to rows.
 
-
-def _legacy_module():
-    if not LEGACY.is_file():
-        import pytest
-
-        pytest.skip("legacy parity reference is unavailable")
-    spec = importlib.util.spec_from_file_location("legacy_g53_q_adapter", LEGACY)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def test_gated_soft_matches_legacy_m4():
+    With q=0.4 and λ_max=0.8, a = 0.5.  Group A's two trajectories both fail
+    (pass rate 0) so λ_A = 0.4[0.5 + 0.5·1.0] = 0.4; group B passes one of two
+    (pass rate 0.5) so λ_B = 0.4[0.5 + 0.5·0.5] = 0.3.  Pass rate is per
+    TRAJECTORY, not per row, which is why A's four rows count as two.
+    """
     uid = ["A", "A", "A", "A", "B", "B"]
     traj = ["a1", "a1", "a2", "a2", "b1", "b2"]
     scores = torch.tensor([0.0, 0.0, 0.0, 0.0, 1.0, 0.0])
-    advantages = torch.zeros(6, 2)
-    expected = _legacy_module().g53_q_adapter(
-        uid,
-        traj,
-        scores,
-        advantages,
-        q_applied=0.4,
-        lambda_max=0.8,
-        rho=0.0,
-        mode="m4",
-    )
     actual = gated_soft_weights(uid, traj, scores, q_applied=0.4, lambda_max=0.8)
-    torch.testing.assert_close(actual["row_weight"], expected["row_weight"])
-    torch.testing.assert_close(actual["group_pass_rate"], expected["group_pass_rate"])
+    torch.testing.assert_close(
+        actual["group_pass_rate"], torch.tensor([0.0, 0.5], dtype=torch.float64)
+    )
+    torch.testing.assert_close(
+        actual["group_weight"], torch.tensor([0.4, 0.3], dtype=torch.float64)
+    )
+    torch.testing.assert_close(
+        actual["row_weight"],
+        torch.tensor([0.4, 0.4, 0.4, 0.4, 0.3, 0.3], dtype=torch.float64),
+    )
 
 
 def test_schedule_is_lagged():

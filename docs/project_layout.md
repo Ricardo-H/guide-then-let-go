@@ -122,6 +122,6 @@ fallback, and trajectory dumping.
 ## Packaging notes
 
 - The distribution is named `gtl` in both `pyproject.toml` and `setup.py`; the
-  imported packages remain `verl`, `agent_system`, `gigpo`, and `gtl_runner`.
+  imported packages remain `verl`, `agent_system`, and `gtl_runner`.
   `setup.py` is the dependency authority for the managed runtime.
 - The version is read from `verl/version/version`.

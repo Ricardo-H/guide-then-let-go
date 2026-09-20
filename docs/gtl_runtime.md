@@ -6,7 +6,7 @@
 > deployment. See `deployment.md` for the variable reference and a portable
 > setup walkthrough.
 
-All durable runtime assets live under `${GTL_ROOT}`; pod-local `/root`, `/code`, and `/tmp` paths are not durable dependencies.
+All durable runtime assets live under `${GTL_ROOT}`; container-local paths such as `/root` and `/tmp` are not durable dependencies.
 
 - `data/alfworld`: ALFWorld PDDL and game files (`ALFWORLD_DATA`)
 - `data/webshop`: downloaded WebShop assets and Lucene index
@@ -20,7 +20,7 @@ All durable runtime assets live under `${GTL_ROOT}`; pod-local `/root`, `/code`,
 - `conda-envs/alfworld`: shared ALFWorld/training environment (`ALFWORLD_ENV`, built by `build_env.sh gtl`)
 - `conda-envs/webshop`: WebShop rollout environment (`WEBSHOP_ENV`)
 
-Load `scripts/gtl_env.sh` before using an upstream entry point. The four train/eval scripts in `scripts/gtl/` do this automatically and are the supported managed entry points; scripts under `examples/` remain upstream references. `scripts/gtl/setup_envs.sh` is a read-only import smoke by default; set `INSTALL=1` to install the declared dependencies into the persistent environments.
+Load `scripts/gtl_env.sh` before using an upstream entry point. The six train/eval scripts in `scripts/gtl/` do this automatically and are the supported managed entry points. `scripts/gtl/setup_envs.sh` is a read-only import smoke by default; set `INSTALL=1` to install the declared dependencies into the persistent environments.
 
 `gtl_runner` places Hydra metadata under each managed log/evaluation directory instead of an unmanaged `outputs/` tree. Formal ALFWorld and WebShop GRPO runs use all eight GPUs on one node with `RAY_ADDRESS=local` and are run in sequence rather than concurrently. Start each with the matching `scripts/gtl/train_*.sh` wrapper in a detached tmux session; `--resume` continues from the newest valid checkpoint, and runs start fresh otherwise.
 
@@ -48,8 +48,8 @@ W&B online mode is selected only when a key is present. If online initialization
 
 That only holds because `gtl_runner/cli.py::_run_command` injects `PYTHONUNBUFFERED=1` into the child. A subprocess writing stdout to a *file* is block-buffered (4 KB); only stderr is line-buffered. Without the injection, `run.log` shows the tqdm progress bars (stderr) and nothing else: the per-step metrics either arrive in delayed blocks, or — if the run is SIGTERMed or otherwise interrupted — are **lost entirely**, surviving only in the ephemeral `/tmp/ray/session_*/logs/worker-*.out`, which a reboot erases. Preserve that line when touching the stdout redirection.
 
-Measured on 2026-09-14: a SIGTERMed 1.5B run had **0 of its 10 steps'** metrics in `run.log` (all of them only in `worker-*.out`), while a same-config healthy run flushed every step immediately.
+Measured directly: a SIGTERMed 1.5B run had **0 of its 10 steps'** metrics in `run.log` (all of them only in `worker-*.out`), while a same-config healthy run flushed every step immediately.
 
 **So do not judge how far an interrupted run got from `run.log` alone.** Recover from `/tmp/ray/session_*/logs/worker-*.out` (`grep '^step:'`) first, or read the offline W&B run directly with `scripts/gtl/teacher_score.py <wandb_run_dir> --dump` (which already handles wandb 0.29 storing keys under `nested_key`).
 
-The vendored ALFWorld and WebShop environment packages and the `verl.single_controller.base.register_center` package were exported from the internal development tree; runtime-only local changes were deliberately excluded.
+The vendored ALFWorld and WebShop environment packages and the `verl.single_controller.base.register_center` package were exported from the development tree they were built in; runtime-only local changes were deliberately excluded.

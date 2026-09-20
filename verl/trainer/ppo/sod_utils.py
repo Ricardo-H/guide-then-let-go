@@ -586,7 +586,7 @@ def compute_capability_gate_vector(
     `residualize_turn=True` fixes a LENGTH CONFOUND in the raw estimator. The raw
     trajectory score KL_i = sum(diff)/sum(tok) is a token-weighted mean over the
     whole trajectory, and per-turn divergence rises sharply with turn index
-    (spearman(turn_index, KL) = +0.41 on the g56 audit). Failing ALFWorld
+    (spearman(turn_index, KL) = +0.41 on the turn-level audit). Failing ALFWorld
     trajectories are ~3.4x longer than succeeding ones (50.0 vs 14.6 turns), so
     KL_i tracks length more than teacher informativeness
     (spearman(traj_len, KL_i) = +0.73) and `capability` measures "failures are
@@ -596,7 +596,7 @@ def compute_capability_gate_vector(
 
     With residualization, each turn's divergence is centered on the batch mean for
     its turn-index bucket (width `turn_bucket`) before averaging within the
-    trajectory, so the length-driven component cancels. On the g56 audit this
+    trajectory, so the length-driven component cancels. On that same audit this
     takes the raw +0.46 down to a stable +0.11 (positive in every bucket and in
     100% of resampled 128-trajectory batches), i.e. the premise is real but ~4x
     weaker than the raw estimator advertises.

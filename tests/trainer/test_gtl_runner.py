@@ -384,21 +384,21 @@ def test_canonical_wandb_projects_are_pinned():
     """Golden: every wandb project a managed run may write to.
 
     Project names drifted twice before this test existed -- ``atod_alfworld`` vs a
-    bare ``alfworld`` -- and the 2026-09-17
-    audit found 139 runs scattered over five projects with 108 of them filed
-    against a name their own config did not declare.  Changing a name here means
+    bare ``alfworld`` -- and an audit of the resulting workspace found runs
+    scattered over five projects, most of them filed against a name their own
+    config did not declare.  Changing a name here means
     the existing history no longer accumulates, so it must be a deliberate edit
     to this list rather than a side effect.
     """
     assert {d: p.project for d, p in DATASET_PROFILES.items()} == {
-        "alfworld": "opd2_alfworld",
-        "webshop": "opd2_webshop",
-        "sciworld": "opd2_sciworld",
+        "alfworld": "gtl_alfworld",
+        "webshop": "gtl_webshop",
+        "sciworld": "gtl_sciworld",
     }
     assert {p.eval_project for p in DATASET_PROFILES.values()} == {
-        "opd2_alfworld_eval",
-        "opd2_webshop_eval",
-        "opd2_sciworld_eval",
+        "gtl_alfworld_eval",
+        "gtl_webshop_eval",
+        "gtl_sciworld_eval",
     }
 
 
@@ -980,9 +980,9 @@ def test_resolved_config_and_provenance_are_written(monkeypatch):
 
 
 def test_default_run_id_is_timestamped_and_seeded():
-    now = datetime(2026, 9, 8, 12, 34, 56, tzinfo=timezone.utc)
+    now = datetime(2024, 1, 2, 12, 34, 56, tzinfo=timezone.utc)
     run_id = _default_run_id("train", 3, now)
-    assert run_id.startswith("train-20260908T123456Z-s3-")
+    assert run_id.startswith("train-20240102T123456Z-s3-")
     assert _RUN_ID_PATTERN.fullmatch(run_id)
 
 
@@ -1073,9 +1073,9 @@ def test_resume_reuses_existing_run(tmp_path, monkeypatch):
 def test_run_status_records_start_and_finish(tmp_path):
     output_dir = tmp_path / "run"
     output_dir.mkdir()
-    status = _run_command(["true"], output_dir, os.environ.copy(), started_at="2026-09-08T00:00:00Z")
+    status = _run_command(["true"], output_dir, os.environ.copy(), started_at="2024-01-02T00:00:00Z")
     assert status["status"] == "succeeded"
-    assert status["started_at"] == "2026-09-08T00:00:00Z"
+    assert status["started_at"] == "2024-01-02T00:00:00Z"
     assert "finished_at" in status and "duration_seconds" in status
     written = json.loads((output_dir / "run_status.json").read_text())
     assert written["returncode"] == 0 and written["status"] == "succeeded"

@@ -40,8 +40,8 @@ RLVMR_URL = (
     "variations_idx/{name}"
 )
 
-#: Recorded 2026-09-16.  A mismatch means upstream is not what this project was
-#: verified against -- do not silently accept it.
+#: Recorded at the commit pinned above.  A mismatch means upstream is not what this
+#: project was verified against -- do not silently accept it.
 EXPECTED_SHA256 = {
     "L0_idx.json": "151b8942dd58cba74d78115ea7a1cd5eb998cf9c112e51232cb1ef1c87630316",
     "L1_idx.json": "93b80b653eb67b0802f18c5edfcf11ada2e689eacf886051ad79f382c59b4b3e",

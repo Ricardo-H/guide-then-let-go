@@ -96,10 +96,10 @@ class DatasetProfile:
 
         An eval sweep expands to ``env_seeds x rollout_seeds x splits`` processes
         that each log a single step, so pointing them at the training project
-        buries the curves under dozens of one-point runs -- before the split the
-        legacy ``alfworld`` project held 30 eval runs against 40 training ones,
-        and ``webshop`` 20 against 14.  Keeping the two apart is what makes the
-        training project readable.
+        buries the curves under dozens of one-point runs: in an unsplit project the
+        one-point eval runs outnumbered the training runs they were meant to
+        annotate.  Keeping the two apart is what makes the training project
+        readable.
         """
         return f"{self.project}_eval"
 
@@ -228,7 +228,7 @@ SCIWORLD_TRAIN_OVERRIDES: tuple[str, ...] = (
     "actor_rollout_ref.actor.ppo_mini_batch_size=256",
     # RLVMR's micro-batch and KV-cache fraction. These are throughput knobs, not
     # training math (256/8 = 32 per GPU either way, so the gradient is identical), and
-    # we originally carried ALFWorld's 32 / 0.6. A per-step probe run
+    # we originally carried ALFWorld's 32 / 0.6. A per-step probe
     # measured all three candidates at bs16 over 3 steps each: default 32/0.6 = 66.6s
     # per step, RLVMR's 16/0.5 = 67.0s, and 32/0.75 = 73.1s. The step-to-step spread is
     # 10-13% (at bs16 only 16 task/variation pairs are drawn per step, so episode
@@ -273,8 +273,8 @@ SCIWORLD_TRAIN_OVERRIDES: tuple[str, ...] = (
     # penalty-on run, critic/advantages/min hit -1e5 on 50 of its first 85 steps).
     #
     # The justification is provenance FIRST, but no longer provenance only. A matched
-    # ablation is running on the corrected reward (sciworld-ablate-invpen-1p5b-grpo-s0,
-    # identical to the v4 teacher in every override except this one), and through step
+    # ablation is running on the corrected reward (identical to the registered
+    # teacher in every override except this one), and through step
     # 108 the penalty-on arm is clearly worse: val success flat at 0.023-0.031 and
     # task_score flat at 0.055-0.082, against 0.016 -> 0.102 and 0.073 -> 0.215 for
     # penalty-off over the same steps; both arms dipped to 0 around step 60-70 and only
@@ -295,7 +295,7 @@ DATASET_PROFILES: dict[str, DatasetProfile] = {
         max_steps=50,
         max_prompt_length=2048,
         max_response_length=512,
-        project="opd2_alfworld",
+        project="gtl_alfworld",
         skills="configs/skills/alfworld",
         eval_splits=("eval_in_distribution", "eval_out_of_distribution"),
         eval_grid=EvalGrid(
@@ -311,7 +311,7 @@ DATASET_PROFILES: dict[str, DatasetProfile] = {
         max_steps=15,
         max_prompt_length=4096,
         max_response_length=1024,
-        project="opd2_webshop",
+        project="gtl_webshop",
         skills="configs/skills/webshop",
         eval_splits=("default",),
         eval_grid=EvalGrid(
@@ -337,7 +337,7 @@ DATASET_PROFILES: dict[str, DatasetProfile] = {
         # RLVMR's values. 4096/512 (inherited from the ALFWorld/WebShop profiles)
         # looked safe on the stage-1 smoke, which ran max_steps=10 and peaked at
         # prompt 978 / response 294. At the real max_steps=30 the response cap DOES
-        # bind: probe swprobe-bs16/bs32 logged response_length/max exactly 512.0 with
+        # bind: the bs16/bs32 probes logged response_length/max exactly 512.0 with
         # clip_ratio 0.001-0.003 on most steps. A clipped response is a truncated
         # action, which then draws the invalid-action penalty, so this is a reward
         # difference from RLVMR and not merely a padding one. The prompt cap never
@@ -345,7 +345,7 @@ DATASET_PROFILES: dict[str, DatasetProfile] = {
         # comparison table reads "same" rather than "different but argued harmless".
         max_prompt_length=6000,
         max_response_length=1024,
-        project="opd2_sciworld",
+        project="gtl_sciworld",
         skills="configs/skills/sciworld",
         # RLVMR's three generalisation levels, under the conventional seen/unseen
         # names (RLVMR's own Table 2 labels them Seen-L0 / Unseen-L1 / Unseen-L2,

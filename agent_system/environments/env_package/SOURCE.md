@@ -1,16 +1,16 @@
-Vendored from an internal OPID development tree (agent_system/environments/env_package) on 2026-09-05.
-Vendored to remove runtime dependence on a pod-local development checkout.
+Vendored from a development checkout of OPID (github.com/jinyangwu/OPID),
+subtree agent_system/environments/env_package, to remove any runtime dependence
+on a checkout outside this repository.
 Upstream package licensing remains in the copied subdirectories (see alfworld/LICENSE and webshop/webshop/LICENSE.md).
 
-sciworld/ (added 2026-09-16)
+sciworld/
 ---------------------------
 No RLVMR content is redistributed here. What we share with RLVMR is the
 ScienceWorld experimental PROTOCOL, deliberately, so our baselines are comparable
 to its Table 1. The implementation is ours.
 
-Provenance of the reading: our wrapper reached us through an internal OPID
-checkout (github.com/jinyangwu/OPID), and on 2026-09-16 we fetched
-github.com/Tencent/DigitalHuman @ 84a8581 (RLVMR/code/agent_system/environments/
+Provenance of the reading: our wrapper reached us through that OPID checkout,
+and we then fetched github.com/Tencent/DigitalHuman @ 84a8581 (RLVMR/code/agent_system/environments/
 env_package/sciworld/) and found OPID's envs.py and all three
 variations_idx/L{0,1,2}_idx.json **byte-identical** to RLVMR's -- i.e. OPID's
 ScienceWorld package is a verbatim vendoring of RLVMR's, not original work. Cite
@@ -76,7 +76,7 @@ Protocol: identical to RLVMR by design
 We follow RLVMR's ScienceWorld protocol exactly, so our GRPO / GiGPO baselines are
 directly comparable to its Table 1 (which reports Qwen2.5-1.5B and 7B -- our scale).
 
-NOTE, added 2026-09-17: the table below compares SETTINGS, and settings turned out not
+NOTE: the table below compares SETTINGS, and settings turned out not
 to be sufficient.  Two protocols can agree on every row here and still score different
 questions, which is exactly what happened -- our evaluated 128 variations and theirs
 overlapped by 9.  See "Sampling: where identical settings still diverge" below before
@@ -134,8 +134,8 @@ from the managed eval grid, which sweeps all three labels regardless.
 
 Sampling: where identical settings still diverge
 -----------------------------------------------
-Every row above can match and the two protocols still sit different exams.  Measured on
-2026-09-17: the 128 L0-test variations RLVMR's step-150 validation scores and the 128 our
+Every row above can match and the two protocols still sit different exams.  Measured:
+of the 128 L0-test variations RLVMR's step-150 validation scores and the 128 our
 managed eval scored had 9 in common.  Three independent causes, none of them a setting.
 
 1. THE SAMPLER ITSELF.  Their envs.py starts each environment as its own process, seeds
@@ -373,12 +373,12 @@ corner -- not an independent, stricter criterion.  In a healthy run it must be
 bit-identical to success_rate, and a divergence between them IS the signature of the
 truncation path opening.  Measured: the voided first teacher was identical on its first
 111 of 150 steps and then split (step 120: success 0.273 against strict 0.008), whereas
-across the two guarded runs as of 2026-09-17 -- the v4 teacher (92 steps) and the
+across the two guarded runs -- the registered teacher (92 steps) and the
 penalty-on ablation (79 steps) -- all 171 logged steps are identical, with
 simulator_truncated_ratio never exceeding 0.008 (= 1 episode of 128).
 
-What changed on 2026-09-17 as a result
---------------------------------------
+What changed as a result
+------------------------
 
 The analysis above says the reward gate can be made exact rather than merely guarded, and
 we took that option: **a reward is paid only for an absolutely completed trajectory.**
@@ -437,7 +437,7 @@ Two settings where OPID's fork diverges from RLVMR, and we follow RLVMR:
   * history_length. RLVMR's SciWorldEnvironmentManager calls build_text_obs without
     passing it, so the method default of 2 applies -- the same value ALFWorld and
     WebShop use here; OPID's script sets HISTORY_LENGTH=5.
-We had inherited both of OPID's values before 2026-09-16.
+We had inherited both of OPID's values.
 
 Deliberate differences from RLVMR (all six are ours, and only one touches the protocol)
 --------------------------------------------------------------------------------------
@@ -446,7 +446,7 @@ Deliberate differences from RLVMR (all six are ours, and only one touches the pr
     `done and score > 0`. This is the one protocol row we change, it is the fix for the
     measured reward-hacking run, and it is only ever stricter; RLVMR's predicate is still
     logged as rlvmr_success_rate so their Table 1 remains a valid comparison. See "What
-    changed on 2026-09-17" above.
+    changed as a result" above.
   * The split is GENERATED, not vendored. RLVMR checks variations_idx in as opaque
     blobs; gen_variations_idx.py derives the same partition from the pinned jar's own
     get_variations_train/dev/test, so it is reproducible from the package version.

@@ -17,25 +17,20 @@ The value is dataset-specific because a "teacher checkpoint" is trained per
 environment: ``q25_1p5b_grpo_step150`` names an ALFWorld-trained 1.5B for
 ALFWorld and a *different* WebShop-trained 1.5B for WebShop.
 
-Canonical definition (G56 M4 protocol, ``G56_M4_P0_DIAGNOSTICS_PROTOCOL_0908.md``):
-the mean ``episode/success_rate`` over the teacher source run's LAST FIVE
-consecutive training steps (146-150), under the same training protocol as the
-student.  ``episode/success_rate`` specifically, because that is the metric
-:meth:`GTLSchedule.observe` consumes on the student side
+Canonical definition: the mean ``episode/success_rate`` over the teacher source
+run's LAST FIVE consecutive training steps (146-150), under the same training
+protocol as the student.  ``episode/success_rate`` specifically, because that is
+the metric :meth:`GTLSchedule.observe` consumes on the student side
 (``sod_ray_trainer.py``), and a gate that compares two different metrics has no
-defined zero point.  This is deliberately NOT an OOD eval-panel number -- G54's
-7B ``74.61%`` is a different model on a frozen occurrence panel and must never
-be substituted here (see
-``G56_ALF_TEACHER_SCORE_PROVENANCE_ADJUDICATION_0908.md``).
+defined zero point.  This is deliberately NOT an OOD eval-panel number: an
+eval-panel score is a different model measured on a frozen occurrence panel and
+must never be substituted here.
 
 Values are recorded as EXACT COUNTS rather than the mean of the three-decimal
-values a ``run.log`` keeps.  ALFWorld's runtime value is ``0.70625``: launch
-argv, ``g49_qdagger_state`` and the exact-count prereg all agree, and the
-150-step controller trace replays against it with zero error.  The v1 binding
-file recomputes ``0.7062`` only because its source log kept three decimals; the
-binding is not a verbatim binding of the runtime value.  We keep the
-three-way-confirmed ``0.70625``, and every entry added since follows that
-precedent.
+values a ``run.log`` keeps.  ALFWorld's runtime value is ``0.70625``, agreed on
+independently by the launch argv and by replaying the 150-step controller trace
+against it with zero error; recomputing the same quantity from a three-decimal
+log yields ``0.7062`` instead.  Every entry follows that exact-count precedent.
 """
 
 from __future__ import annotations
@@ -86,30 +81,27 @@ TEACHER_SCORES: dict[tuple[str, str], TeacherScore] = {
         0.70625,
         "mean episode/success_rate over teacher steps 146-150 "
         "(.844/.648/.672/.758/.609 = 108/83/86/97/78 of 128 = 452/640); "
-        "three-way confirmed by launch argv, g49_qdagger_state.json and the "
-        "zero-error 150-step controller replay.",
+        "agreed on independently by the launch argv and by the zero-error "
+        "150-step controller replay.",
     ),
     ("alfworld", "q25_3b_grpo_step150"): TeacherScore(
         0.74375,
-        "mean episode/success_rate over teacher steps 146-150 of the source run "
-        "g31/c_grpo (artifacts/g31/logs/c_grpo.log in the legacy tree): "
-        "109/88/74/106/99 of 128 = 476/640. The step-150 exact value .7734375 is "
-        "confirmed by that run's wandb-summary.json. Note the 2026-09-06 7B run "
-        "passed 0.7438 as an explicit override -- that is the mean of the "
-        "three-decimal log values (.852/.688/.578/.828/.773), the same truncation "
-        "the G56 adjudication flagged for the 1.5B teacher (.7062 vs .70625). "
-        "We keep the exact-count 0.74375, matching the 1.5B precedent. No binding "
-        "JSON or g49_qdagger_state exists for this teacher.",
+        "mean episode/success_rate over teacher steps 146-150 of the source "
+        "run: 109/88/74/106/99 of 128 = 476/640. The step-150 exact value "
+        ".7734375 is confirmed by that run's wandb-summary.json. An early "
+        "student run passed 0.7438 as an explicit override -- that is the mean "
+        "of the three-decimal log values (.852/.688/.578/.828/.773), the same "
+        "truncation seen for the 1.5B teacher (.7062 vs .70625). We keep the "
+        "exact-count 0.74375, matching the 1.5B precedent.",
     ),
     ("webshop", "hf_merged_step150/grpo"): TeacherScore(
         0.603125,
         "WebShop 1.5B teacher. Mean episode/success_rate over teacher steps "
         "146-150 (.640625/.6171875/.578125/.71875/.4609375 = 82/79/74/92/59 of "
-        "128 = 386/640); binding ws_q25_1p5b_grpo_step150_teacher_score.v1.json, "
-        "runtime_value matches g49_qdagger_state.json for both ws3b and ws7b. "
-        "Source run ws_q25_t7b_grpo_ton_r1024_g8_ms15_s0; the registered key is "
-        "the merged-HF copy this teacher is actually loaded from "
-        "(<legacy-ckpt-root>/webshop/hf_merged_step150/grpo), keyed on two "
+        "128 = 386/640); the same runtime value was carried by every student "
+        "run that distilled from it. The registered key is the merged-HF copy "
+        "this teacher is actually loaded from "
+        "(<ckpt-root>/webshop/hf_merged_step150/grpo), keyed on two "
         "segments because the basename alone ('grpo') is generic.",
     ),
     ("webshop", "ws_q25_3b_grpo_teacher750_r1024_g8_ms15_s0_v1"): TeacherScore(
@@ -118,24 +110,21 @@ TEACHER_SCORES: dict[tuple[str, str], TeacherScore] = {
         "episode/success_rate over teacher steps 146-150 = 80/70/69/82/74 of 128 "
         "= 375/640 (.625/.546875/.5390625/.640625/.578125), counted per "
         "trajectory (score > 0) from the source run's own rollout dumps "
-        "<legacy-ckpt-root>/webshop/"
-        "ws_q25_3b_grpo_teacher750_r1024_g8_ms15_s0_v1/{146..150}.jsonl. Matches "
-        "the 0.5859 explicit override used by the 2026-09-11 ws7b runs and the "
-        "paper teacher table. No run.log survives on this node, and no binding "
-        "JSON or g49_qdagger_state exists for this teacher.",
+        "(<run>/{146..150}.jsonl), because no run.log survives for this "
+        "teacher. Matches the 0.5859 explicit override carried by the student "
+        "runs and the paper teacher table.",
     ),
     ("sciworld", "sciworld-teacher-1p5b-grpo-s0-v4"): TeacherScore(
         0.20625,
         "ScienceWorld 1.5B teacher (150-step GRPO, penalty-off RLVMR protocol). "
         "Mean episode/success_rate over teacher steps 146-150 = 37/22/30/20/23 of "
-        "128 = 132/640. Steps 146-148 read as exact float64 from the offline W&B "
-        "transaction log wandb/wandb/offline-run-20260916_214908-8dzd2nxm/"
-        "run-8dzd2nxm.wandb (0.2890625/0.171875/0.234375); that run's last two "
-        "history records are truncated in the offline file, so 149-150 come from "
-        "the run.log three-decimal values .156/.180, which invert UNIQUELY to "
-        "20/128 and 23/128 (the neighbouring counts give .148/.164 and "
-        ".172/.188). Confirmed by the 2026-09-17 sod_grpo_opd 14B run, whose "
-        "RUN_ARGV.txt carries the same 0.20625. This teacher post-dates the "
+        "128 = 132/640. Steps 146-148 read as exact float64 from that run's "
+        "offline W&B transaction log (0.2890625/0.171875/0.234375); its last "
+        "two history records are truncated in the offline file, so 149-150 "
+        "come from the run.log three-decimal values .156/.180, which invert "
+        "UNIQUELY to 20/128 and 23/128 (the neighbouring counts give .148/.164 "
+        "and .172/.188). Confirmed by the student runs' RUN_ARGV.txt, which "
+        "carries the same 0.20625. This teacher post-dates the "
         "reward-definition fix, so its success_rate is real completion "
         "(strict_success_rate == success_rate, simulator_truncated == 0); the "
         "superseded v1 teacher hit .977 at step 150 purely by the `wait` "

@@ -80,10 +80,9 @@ come from `scripts/gtl_env.sh` (and `gtl_runner/cli.py` for `GTL_ROOT` /
 
 | Variable | Site default | Purpose |
 |---|---|---|
-| `GTL_ROOT` | the checkout directory | Root of all durable runtime assets. |
-| `GTL_ROOT` | `$GTL_ROOT` | Repository root (added to `PYTHONPATH`). |
+| `GTL_ROOT` | the checkout directory | Root of all durable runtime assets; also added to `PYTHONPATH`. |
 | `GTL_ENV` | `$GTL_ROOT/conda-envs/alfworld` | Main Python 3.12 environment (ALFWorld/WebShop/trainer). |
-| `GTL_WEBSHOP_ENV` | `$GTL_ENV` | WebShop environment (defaults to the trainer env; a separate Python 3.10 env is optional). |
+| `GTL_WEBSHOP_ENV` | `$GTL_ROOT/conda-envs/webshop` | WebShop environment. Same trainer stack, plus WebShop's own pins (pyserini 0.17, gym 0.24, numpy 1.26, spacy 3.7), which the main env cannot hold at the same time. Build it with `build_env.sh webshop`. |
 | `GTL_DATA_ROOT` | `$GTL_ROOT/data` | Dataset root. |
 | `ALFWORLD_DATA` | `$GTL_DATA_ROOT/alfworld` | ALFWorld PDDL/games/detectors. |
 | `WEBSHOP_DATA` | `$GTL_DATA_ROOT/webshop` | WebShop item files + `search_engine/`. |
@@ -138,8 +137,6 @@ WebShop tasks are produced by environment rollouts.
 - W&B online mode is selected only when a key is present. If online
   initialization still fails, tracking retries once in offline mode under
   `$WANDB_DIR`. For a portable or offline setup, use `--wandb offline`.
-- Example scripts in `examples/` use placeholder W&B keys such as
-  `your_wandb_api_key_here`; replace them with your own key or run offline.
 
 ## Read-only dependency/asset checks
 

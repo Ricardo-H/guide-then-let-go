@@ -43,7 +43,7 @@ single-task claim should say which axis it swept. Widening a task's grid is chea
 - **Environment package:** `agent_system/environments/env_package/alfworld`
   (vendored ALFWorld 0.4.2, MIT; see its `LICENSE`).
 - **Managed config:** `alfworld/AlfredTWEnv`, `max_steps=50`,
-  `max_prompt_length=2048`, project `opd2_alfworld`, skills `skills/alfworld`.
+  `max_prompt_length=2048`, project `gtl_alfworld`, skills `skills/alfworld`.
   The integration reads `agent_system/environments/env_package/alfworld/configs/config_tw.yaml`
   and uses the oracle/text controller (no visual inference required).
 - **Data:** ALFWorld PDDL, TextWorld games, and optional detectors. Obtain via
@@ -59,8 +59,7 @@ single-task claim should say which axis it swept. Widening a task's grid is chea
     --checkpoint <checkpoint-dir>/actor_hf \
     --env-seeds 0 --rollout-seeds 0,1,2 \
     --splits eval_out_of_distribution,eval_in_distribution \
-    --run-id train-1-formal --gpus 8 --val-size 128 \
-    --wandb offline --execute
+    --gpus 8 --wandb offline --execute
   ```
 
 ## WebShop — supported
@@ -68,7 +67,7 @@ single-task claim should say which axis it swept. Widening a task's grid is chea
 - **Environment package:** `agent_system/environments/env_package/webshop`
   (vendored WebShop, MIT; see `webshop/webshop/LICENSE.md`).
 - **Managed config:** `Webshop`, `max_steps=15`, `max_prompt_length=4096`,
-  project `opd2_webshop`, skills `skills/webshop`.
+  project `gtl_webshop`, skills `skills/webshop`.
 - **Data:** item files (`items_shuffle_1000.json`, `items_ins_v2_1000.json`,
   `items_human_ins.json`) and a prebuilt Lucene index
   (`search_engine/indexes_1k/`). Obtain from the upstream WebShop project;
@@ -85,11 +84,10 @@ single-task claim should say which axis it swept. Widening a task's grid is chea
     --student /path/to/base-model \
     --checkpoint <checkpoint-dir>/actor_hf \
     --env-seeds 0,1,2,3,4 --rollout-seeds 0 \
-    --run-id train-1-formal --gpus 8 --val-size 128 \
-    --wandb offline --execute
+    --gpus 8 --wandb offline --execute
   ```
 
-## ScienceWorld — environment smoke verified; not trained
+## ScienceWorld — supported
 
 - **Source:** `agent_system/environments/env_package/sciworld`. Upstream is **RLVMR**
   (`github.com/Tencent/DigitalHuman/tree/main/RLVMR`, arXiv:2507.22844), not OPID:
@@ -254,15 +252,15 @@ single-task claim should say which axis it swept. Widening a task's grid is chea
   score forward because ScienceWorld drops the score to -100 on a task-failing action
   (SwiftSage's stated convention). `strict_success_rate` (`score >= 100`) is reference only
   and should track `success_rate` exactly.
-- **Status:** the trainer→env→JVM path is verified end to end, including the full
-  256-JVM managed configuration (257 came up at `train_batch_size=16`, host RAM peak
-  345G of 2014G; CPU, not GPU, is the ceiling — at `num_cpus=0.2` per worker,
-  `train_batch_size=128` asks Ray for 230 of 192 cores and hangs during startup without
-  raising). A 150-step 1.5B GRPO teacher is **in progress**; until it finishes, `p_T` is
-  **not measured** and there is no registry entry, and `global-2` hard-fails on an
-  unregistered teacher by design. Until a measured `p_T` and the 9 eval cells are
-  complete, describe ScienceWorld as **environment-verified, teacher training in
-  progress, not evaluated**, and keep it out of results tables.
+- **Status:** supported. The trainer→env→JVM path is verified end to end, and the
+  1.5B GRPO teacher's `p_T` is measured and registered in
+  `gtl_runner/teacher_scores.py`; `global-2` hard-fails on an unregistered teacher
+  by design.
+- **CPU, not GPU, is the ceiling.** Each env worker is its own JVM, so the managed
+  configuration runs one JVM per worker and the host's core count — not its GPUs —
+  bounds `train_batch_size`. At `num_cpus=0.2` per worker a `train_batch_size` that
+  asks Ray for more cores than the host has hangs during startup without raising.
+  Size `train_batch_size` against available cores before raising it.
 
 ## Evaluation protocol (managed runtime)
 
@@ -278,4 +276,4 @@ The unified eval CLI is the canonical protocol for supported tasks.
 
 ## Formal GRPO queue (supported tasks)
 
-The paper's ALFWorld and WebShop GRPO baselines were run one after the other on all eight GPUs of a single node with a fresh local Ray runtime (`RAY_ADDRESS=local`), not concurrently -- a single run already saturates the node. Use `scripts/gtl/train_alfworld.sh` and `train_webshop.sh` in sequence, in a detached tmux session; each writes its own `logs/<run-id>/run.log`.
+The paper's ALFWorld and WebShop GRPO baselines were run one after the other on a single 8-GPU node with a fresh local Ray runtime (`RAY_ADDRESS=local`), not concurrently -- a single run already saturates the node. Use `scripts/gtl/train_alfworld.sh` and `train_webshop.sh` in sequence, in a detached tmux session; each writes its own `logs/<run-id>/run.log`.

@@ -2,10 +2,12 @@
 # Site defaults for a checkout that is also the persistent GTL workspace.
 
 export GTL_ROOT="${GTL_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
-export GTL_ROOT="${GTL_ROOT:-${GTL_ROOT}}"
 # Dataset-facing environment namespaces. Compatibility variables remain available
 # for older launchers while managed wrappers use the explicit dataset variables.
 export ALFWORLD_ENV="${ALFWORLD_ENV:-${GTL_ROOT}/conda-envs/alfworld}"
+# WebShop needs its own environment: it pins numpy 1.26 / gym 0.24 / spacy 3.7,
+# which the trainer environment (numpy 2.x) cannot satisfy at the same time.
+# Build it with `build_env.sh webshop`; it carries the same trainer stack.
 export WEBSHOP_ENV="${WEBSHOP_ENV:-${GTL_ROOT}/conda-envs/webshop}"
 # ScienceWorld shares the ALFWorld environment: the scienceworld wheel (which
 # bundles its own jar) is installed there, and both drive the same trainer. Kept as

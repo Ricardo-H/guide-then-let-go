@@ -45,7 +45,8 @@ export GTL_ROOT=/path/to/guide-then-let-go
 cd "$GTL_ROOT"
 source scripts/gtl_env.sh          # required by every launcher
 
-scripts/gtl/build_env.sh gtl       # build the conda environment
+scripts/gtl/build_env.sh gtl       # trainer env (ALFWorld + ScienceWorld)
+scripts/gtl/build_env.sh webshop   # WebShop env (separate: conflicting pins)
 scripts/gtl/setup_envs.sh all      # dependency/asset check (INSTALL=1 to install)
 
 python -m pytest tests -q          # CPU-only, no GPU or assets needed
@@ -76,7 +77,7 @@ python scripts/gtl/download_rlvmr_index.py    # optional: RLVMR index ordering
 | --- | --- |
 | ALFWorld | `eval_in_distribution` / `eval_out_of_distribution` |
 | WebShop | `default` |
-| ScienceWorld | `seen` / `unseen` |
+| ScienceWorld | `seen` / `unseen` / `unseen_task` |
 
 Protocols and success definitions:
 [docs/evaluation_protocols.md](docs/evaluation_protocols.md).
@@ -89,15 +90,9 @@ Base models:
 python scripts/gtl/download_models.py --root "$GTL_ROOT" --model all
 ```
 
-Trained students and teachers (⚠️ **private repos, pending release**):
-
-```bash
-huggingface-cli download Ricardo-H/sciworld-teacher-1p5b-grpo-step150 \
-  --local-dir "$GTL_ROOT/models/sciworld-teacher-1p5b-grpo-step150"
-```
-
-Already merged to HF format — pass straight to `--teacher`, `--student` or
-`--checkpoint`.
+Trained teachers and students are **withheld during review**. Train a teacher
+yourself with step 1 of [Training](#training), then register its `p_T` — the
+student runs need nothing else.
 
 ## Evaluation
 
@@ -112,24 +107,26 @@ scripts/gtl/eval_alfworld.sh --method global-2 \
   --student "$CK" --checkpoint "$CK" \
   --env-seeds 0 --rollout-seeds 0,1,2 \
   --splits eval_out_of_distribution,eval_in_distribution \
-  --gpus 8 --val-size 128 --wandb offline --execute
+  --gpus 8 --wandb offline --execute
 
 scripts/gtl/eval_webshop.sh --method global-2 \
   --student "$CK" --checkpoint "$CK" \
   --env-seeds 0,1,2,3,4 --rollout-seeds 0 \
-  --gpus 8 --val-size 128 --wandb offline --execute
+  --gpus 8 --wandb offline --execute
 
 scripts/gtl/eval_sciworld.sh --method global-2 \
   --student "$CK" --checkpoint "$CK" \
   --env-seeds 0 --rollout-seeds 0,1,2 \
-  --gpus 8 --val-size 128 --wandb offline --execute
+  --gpus 8 --wandb offline --execute
 ```
 
-Merge a sharded FSDP checkpoint first:
+Merge a sharded FSDP checkpoint first — the shards live under `actor/`:
 
 ```bash
 ./conda-envs/alfworld/bin/python scripts/model_merger.py merge \
-  --backend fsdp --local_dir "$CK" --target_dir "$CK/hf_merged"
+  --backend fsdp \
+  --local_dir "<checkpoint>/global_step_<n>/actor" \
+  --target_dir "<checkpoint>/global_step_<n>/hf_merged"
 ```
 
 Each cell writes its own manifest, log, trajectories and `metrics.json`; the CLI
