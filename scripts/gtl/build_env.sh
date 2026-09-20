@@ -74,9 +74,9 @@ fi
 # other checkout: pip -e installs and copied envs both do that silently, and the
 # result imports a different tree than the one you are launching from.
 if cat "${prefix}/lib/python"*/site-packages/*.pth 2>/dev/null \
-    | grep -vE "^(${GTL_ROOT}(/|$)|#|import |[[:space:]]*$)" | grep -q .; then
+    | grep -vE "^(${ROOT}(/|$)|#|import |[[:space:]]*$)" | grep -q .; then
   printf 'Environment contains a non-portable source reference (.pth outside %s): %s\n' \
-    "${GTL_ROOT}" "${prefix}" >&2
+    "${ROOT}" "${prefix}" >&2
   exit 1
 fi
 printf 'Environment ready: %s\n' "${prefix}"
