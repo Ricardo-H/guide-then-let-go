@@ -3,6 +3,9 @@
 Outcome-gap annealed on-policy distillation for sparse-reward agentic RL.
 Official implementation; paper TBD. Environments: ALFWorld, WebShop, ScienceWorld.
 
+This file covers how to run the code. Training and evaluation protocols,
+hyperparameters and results are in the paper's appendix.
+
 ## Method
 
 GRPO runs for the whole budget. The teacher adds a KD term whose weight is the
@@ -33,8 +36,8 @@ Controller [gtl_gated_soft.py](verl/trainer/ppo/gtl_gated_soft.py) →
 | `grpo` | `main_ppo` | no | baseline, and how teachers are trained |
 | `prompt_only` | `main_ppo` | no | evaluation only |
 
-Each baseline's exact configuration is in
-[docs/method_provenance.md](docs/method_provenance.md).
+Each row's exact configuration is in [gtl_runner/methods.py](gtl_runner/methods.py);
+per-dataset parameters are in [gtl_runner/profiles.py](gtl_runner/profiles.py).
 
 ## Setup
 
@@ -79,9 +82,6 @@ $PY scripts/gtl/download_rlvmr_index.py        # optional: RLVMR index ordering
 | ALFWorld | `eval_in_distribution` / `eval_out_of_distribution` |
 | WebShop | `default` |
 | ScienceWorld | `seen` / `unseen` / `unseen_task` |
-
-Success definitions and the evaluation grids:
-[docs/evaluation_protocols.md](docs/evaluation_protocols.md).
 
 ## Checkpoints
 

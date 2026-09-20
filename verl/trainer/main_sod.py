@@ -169,7 +169,11 @@ class SODTaskRunner:
         val_dataset = create_rl_dataset(config.data.val_files, config.data, tokenizer, processor)
         train_sampler = create_rl_sampler(config.data, train_dataset)
 
-        # SkillProvider (for fallback self-distillation mode)
+        # Built unconditionally, so skill_mapping.json must exist and parse for any
+        # main_sod method to start -- but the skill TEXT is only consumed by the SDAR
+        # self-distillation fallback, i.e. when use_external_teacher is false. Every
+        # arm reported in the paper uses an external teacher, so for those runs
+        # configs/skills/ is a structural requirement and not a source of supervision.
         from verl.trainer.ppo.rlsd_utils import SkillProvider
 
         skills_dir = sod_cfg.get("skills_dir", "configs/skills/alfworld")
