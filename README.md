@@ -90,7 +90,7 @@ $PY scripts/gtl/download_rlvmr_index.py        # optional: RLVMR index ordering
 ```
 
 That fetches the base models. Trained teachers and students are withheld during
-review; train a teacher with step 1 below and register its `p_T`, and the student
+review; train a teacher with step 1 below and measure its `p_T`, and the student
 runs need nothing else.
 
 ## Training
@@ -107,7 +107,8 @@ scripts/gtl/train_alfworld.sh --method grpo \
 ```
 
 2. `p_T`: the teacher's mean `episode/success_rate` over its own steps 146–150.
-   An unregistered teacher is a hard error.
+   Measure it once per teacher and pass it to every student run that uses that
+   teacher; `--method global-2` refuses to start without it.
 
 ```bash
 PY=./conda-envs/alfworld/bin/python
@@ -115,16 +116,13 @@ $PY scripts/gtl/teacher_score.py "$WANDB_DIR"/offline-run-<...>   # exact
 $PY scripts/gtl/teacher_score.py "$GTL_LOG_ROOT"/<...>/run.log    # 3 decimals
 ```
 
-Register it in [gtl_runner/teacher_scores.py](gtl_runner/teacher_scores.py), or
-override once with `++algorithm.gtl.teacher_score=<value>`.
-
 3. Student. `--allow-external-assets` is required when a model lives outside the
    repository.
 
 ```bash
 scripts/gtl/train_alfworld.sh --method global-2 \
   --student /path/to/qwen2.5-7b-instruct \
-  --teacher /path/to/alfworld-teacher \
+  --teacher /path/to/alfworld-teacher --teacher-score <p_T> \
   --seed 0 --gpus 8 --group-size 8 --train-size 16 --val-size 128 \
   --epochs 150 --wandb offline --allow-external-assets --execute
 

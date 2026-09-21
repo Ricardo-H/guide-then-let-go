@@ -19,10 +19,9 @@ student/teacher disagreement, ``atod`` anneals it on a fixed step schedule, and
 
 ``algorithm.use_kl_in_reward`` is shared (``false`` everywhere) and stays a CLI
 base override.  ``algorithm.gtl.teacher_score`` is likewise NOT declared here: it
-is the teacher's measured success rate, so it depends on (dataset, teacher
-checkpoint) and not on the method.  The CLI looks it up in
-:mod:`gtl_runner.teacher_scores`; overriding it requires an explicit
-``++algorithm.gtl.teacher_score=`` with a written reason.
+is the teacher's measured success rate, so it depends on the teacher checkpoint
+and not on the method.  It is supplied per run with ``--teacher-score``, and a
+method that reads it refuses to build a command without one.
 """
 
 from __future__ import annotations
@@ -133,7 +132,7 @@ METHODS = {
     # global-2: outcome-gap annealed OPD with an irreversible handoff.
     #
     #   p_T   = mean episode/success_rate over the teacher run's LAST FIVE training
-    #           steps (gtl_runner/teacher_scores.py) -- fixed, no extra eval.
+    #           steps, measured once and passed as --teacher-score -- no extra eval.
     #   p_S,t = trailing uniform mean over the student's own training success rate.
     #           observe() runs after the update, so step t's own outcome can never
     #           set step t's own weight.

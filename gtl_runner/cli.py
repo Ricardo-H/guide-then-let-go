@@ -40,7 +40,6 @@ import time
 from pathlib import Path
 from typing import Optional
 
-from gtl_runner import teacher_scores
 from gtl_runner.methods import METHODS, get_method
 from gtl_runner.profiles import (
     ACTION_PROFILES,
@@ -220,6 +219,12 @@ def _add_common_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--method", choices=METHODS)
     parser.add_argument("--student")
     parser.add_argument("--teacher")
+    parser.add_argument(
+        "--teacher-score", type=float, default=None,
+        help="measured p_T: the teacher run's mean episode/success_rate over its "
+             "last five training steps (scripts/gtl/teacher_score.py).  Required "
+             "by methods that gate on the outcome gap; not a tunable.",
+    )
     parser.add_argument("--seed", type=int, default=0)
     # Distinct evaluation axes (Phase 5).  When omitted, the canonical grid for
     # the dataset is used.
@@ -290,6 +295,17 @@ def _require_common(args: argparse.Namespace) -> None:
         raise ValueError(f"method {args.method} requires --teacher for training")
     if args.command == "train" and not method.trainable:
         raise ValueError("prompt_only is evaluation-only")
+    if args.teacher_score is not None:
+        if not (args.command == "train" and _gates_on_teacher_score(method)):
+            raise ValueError(
+                f"--teacher-score is only read by training runs whose method gates "
+                f"on the outcome gap; {args.method} {args.command} ignores it.  A "
+                "silently unused p_T is worse than none, so this is an error."
+            )
+        if not 0 < args.teacher_score <= 1:
+            raise ValueError(
+                f"--teacher-score must be in (0, 1], got {args.teacher_score}"
+            )
     if args.resume and not args.run_id:
         raise ValueError("--resume requires the existing --run-id")
 
@@ -333,26 +349,34 @@ def _paths(
     return ckpt_dir, output_dir, trajectory_dir
 
 
-def _teacher_score(args: argparse.Namespace) -> float:
-    """Measured success rate of this (dataset, teacher) pair.
+def _gates_on_teacher_score(method) -> bool:
+    """Does this method read ``algorithm.gtl.teacher_score``?"""
+    return any(o.startswith("+algorithm.gtl.enable=true") for o in method.overrides)
 
-    Refuses to guess.  An unmeasured teacher is a hard error rather than a
-    silent default, because a wrong ``teacher_score`` does not crash -- it
-    quietly mis-scales the KD dose for the whole run and is only visible by
-    replaying the controller afterwards.
+
+def _teacher_score(args: argparse.Namespace) -> float:
+    """Measured success rate of this (dataset, teacher) pair, supplied per run.
+
+    Refuses to guess.  An unsupplied p_T is a hard error rather than a silent
+    default, because a wrong ``teacher_score`` does not crash -- it quietly
+    mis-scales the KD dose for the whole run and is only visible by replaying
+    the controller afterwards.  It is a property of the teacher checkpoint you
+    happen to be distilling from, so there is no value this repository could
+    ship that would be right for yours.
     """
-    score = teacher_scores.lookup(args.dataset, args.teacher)
-    if score is None:
+    if args.teacher_score is None:
         raise ValueError(
-            f"no measured teacher_score for dataset={args.dataset!r} "
-            f"teacher={args.teacher!r}.\n"
-            "teacher_score is the teacher's mean episode/success_rate over its "
-            "last five training steps, NOT a tunable hyperparameter.  Measure it "
-            "and register it in gtl_runner/teacher_scores.py, or pass an "
-            "explicit ++algorithm.gtl.teacher_score=<value> override.\n"
-            f"Currently registered:\n{teacher_scores.describe()}"
+            f"method {args.method} requires --teacher-score.\n"
+            "teacher_score (p_T) is the teacher's mean episode/success_rate over "
+            "its last five training steps, NOT a tunable hyperparameter: it sets "
+            "the zero point of the gate q_t = max(1 - p_S,t / p_T, 0), so "
+            "under-setting it silently cuts the KD dose.  Measure it from the "
+            "teacher run with\n"
+            "  python scripts/gtl/teacher_score.py <wandb-run-dir|run.log>\n"
+            "and pass it as --teacher-score <value>, or override Hydra directly "
+            "with ++algorithm.gtl.teacher_score=<value>."
         )
-    return score.value
+    return args.teacher_score
 
 
 def _promote_append_overrides(cmd: list[str], overrides: list[str]) -> list[str]:
@@ -461,20 +485,19 @@ def _build_command(
     if args.command == "train":
         cmd.extend(method.overrides)
         cmd.extend(method.kl_overrides)
-        # teacher_score is a MEASUREMENT of this (dataset, teacher) pair, not a
-        # method constant: it sets the zero point of both the global gate
-        # q_t = max(1 - EMA(R_S)/p_T, 0) and the teacher_adv local term
-        # relu(p_T - pass_rate_g)/p_T.  Under-setting it extinguishes both early
-        # and silently cuts the KD dose.  Appended with "+" like the rest of the
-        # gtl.* keys, so _promote_append_overrides still lets a user "+"/"++"
-        # override win.
-        if any(o.startswith("+algorithm.gtl.enable=true") for o in method.overrides):
+        # teacher_score is a MEASUREMENT of the teacher you are distilling from,
+        # not a method constant: it sets the zero point of the gate
+        # q_t = max(1 - p_S,t / p_T, 0).  Under-setting it extinguishes the gate
+        # early and silently cuts the KD dose.  Appended with "+" like the rest
+        # of the gtl.* keys, so _promote_append_overrides still lets a user
+        # "+"/"++" override win.
+        if _gates_on_teacher_score(method):
             explicit = [
                 o for o in args.override
                 if o.lstrip("+").startswith("algorithm.gtl.teacher_score=")
             ]
             # An explicit user override wins anyway (last-wins), so don't demand
-            # a registry entry the run is not going to use.
+            # --teacher-score for a run that is not going to use it.
             if not explicit:
                 cmd.append(f"+algorithm.gtl.teacher_score={_teacher_score(args)}")
 

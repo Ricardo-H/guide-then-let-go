@@ -24,10 +24,10 @@ Usage
     # inspect the whole curve instead of just the tail mean
     python scripts/gtl/teacher_score.py <source> --dump
 
-Feed the printed value to training either by registering it in
-``gtl_runner/teacher_scores.py`` (preferred -- it records the provenance and
-is then injected automatically) or by appending a
-``++algorithm.gtl.teacher_score=<value>`` Hydra override to the train command.
+Feed the printed value to training as ``--teacher-score <value>``.  A method that
+gates on the outcome gap refuses to build a train command without one: there is
+no default and no registry, because p_T is a property of the teacher checkpoint
+you trained, not of this repository.
 """
 
 from __future__ import annotations
@@ -134,10 +134,8 @@ def main() -> None:
             file=sys.stderr,
         )
     print()
-    print("Use it by registering the measurement with its provenance in")
-    print("gtl_runner/teacher_scores.py (it is then injected automatically), or")
-    print("append this Hydra override to a one-off train command:")
-    print(f"  ++algorithm.gtl.teacher_score={value}")
+    print("Pass it to the student run:")
+    print(f"  --teacher-score {value}")
 
 
 if __name__ == "__main__":

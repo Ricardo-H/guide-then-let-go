@@ -6,7 +6,6 @@ from pathlib import Path
 
 import pytest
 
-from gtl_runner import teacher_scores
 from gtl_runner.assets import require_asset
 from gtl_runner.cli import (
     BASE_OVERRIDES,
@@ -1161,26 +1160,15 @@ def test_eval_aggregation_rejects_empty_manifests(tmp_path, monkeypatch):
 # teacher_score is a measurement, not a method constant
 #
 # Regression guard for a real defect: every gtl_* method hard-coded
-# teacher_score=0.5 while the ALFWorld teacher's measured score is 0.70625 and
-# the WebShop teacher's is 0.603125.  The value sets the zero point of BOTH the
-# global gate q_t = max(1 - EMA(R_S)/p_T, 0) and the teacher_adv local term
-# relu(p_T - pass_rate_g)/p_T, so under-setting it extinguishes both early and
-# silently cuts the KD dose -- no crash, no warning, only a wrong run.
+# teacher_score=0.5, which is nowhere near any teacher we trained.  The value
+# sets the zero point of the gate q_t = max(1 - p_S,t / p_T, 0), so
+# under-setting it extinguishes the gate early and silently cuts the KD dose --
+# no crash, no warning, only a wrong run.  It is a property of the teacher
+# checkpoint, so it is supplied per run and never defaulted.
 # ---------------------------------------------------------------------------
 
-ALF_TEACHER = "/tmp/gtl-legacy/artifacts/teachers/q25_1p5b_grpo_step150"
-WS_TEACHER = "/tmp/gtl-legacy/ckpt/webshop/hf_merged_step150/grpo"
-WS3B_TEACHER = (
-    "/tmp/gtl-legacy/ckpt/webshop/"
-    "ws_q25_3b_grpo_teacher750_r1024_g8_ms15_s0_v1/hf/global_step_150"
-)
-#: Every teacher a managed GTL run may resolve, with its measured p_T.
-MEASURED_TEACHERS = [
-    ("alfworld", ALF_TEACHER, 0.70625),
-    ("alfworld", "/tmp/gtl-legacy/artifacts/teachers/q25_3b_grpo_step150", 0.74375),
-    ("webshop", WS_TEACHER, 0.603125),
-    ("webshop", WS3B_TEACHER, 0.5859375),
-]
+ALF_TEACHER = "/tmp/gtl-fixtures/models/alfworld-teacher"
+WS_TEACHER = "/tmp/gtl-fixtures/models/webshop-teacher"
 
 GTL_METHODS = sorted(
     method_id
@@ -1191,32 +1179,29 @@ GTL_METHODS = sorted(
 
 def _gtl_train_command(monkeypatch, dataset, method_id, teacher, *overrides):
     monkeypatch.setenv("WANDB_API_KEY", "key")
+    # Methods that gate on the outcome gap refuse to build a command without a
+    # measured p_T; the baselines reject the flag outright.  Supplying it only
+    # where it is read keeps every call site of this helper honest.
+    supplied = ("--teacher-score", "0.7") if method_id in GTL_METHODS else ()
     args = parse("train", "--dataset", dataset, "--method", method_id,
-                 "--student", "student", "--teacher", teacher, *overrides)
+                 "--student", "student", "--teacher", teacher,
+                 *supplied, *overrides)
     _require_common(args)
     command, _ = _build_command(args, 0)
     return command
 
 
 def test_no_method_hardcodes_teacher_score():
-    """It depends on (dataset, teacher), so no single method constant can be right."""
+    """It depends on the teacher checkpoint, so no method constant can be right."""
     for method_id, method in METHODS.items():
         offenders = [o for o in method.overrides if "gtl.teacher_score" in o]
         assert not offenders, f"{method_id} hard-codes {offenders}"
 
 
 @pytest.mark.parametrize("method_id", GTL_METHODS)
-def test_gtl_methods_get_measured_alfworld_teacher_score(monkeypatch, method_id):
+def test_gtl_methods_forward_the_supplied_teacher_score(monkeypatch, method_id):
     command = _gtl_train_command(monkeypatch, "alfworld", method_id, ALF_TEACHER)
-    assert "+algorithm.gtl.teacher_score=0.70625" in command
-
-
-def test_gtl_teacher_score_is_dataset_specific(monkeypatch):
-    """Same method, different dataset -> different measured teacher."""
-    alf = _gtl_train_command(monkeypatch, "alfworld", "global-2", ALF_TEACHER)
-    ws = _gtl_train_command(monkeypatch, "webshop", "global-2", WS_TEACHER)
-    assert "+algorithm.gtl.teacher_score=0.70625" in alf
-    assert "+algorithm.gtl.teacher_score=0.603125" in ws
+    assert "+algorithm.gtl.teacher_score=0.7" in command
 
 
 def test_non_gtl_method_gets_no_teacher_score(monkeypatch):
@@ -1224,67 +1209,49 @@ def test_non_gtl_method_gets_no_teacher_score(monkeypatch):
     assert not any("gtl.teacher_score" in value for value in command)
 
 
-def test_unmeasured_teacher_is_a_loud_error(monkeypatch):
+def test_missing_teacher_score_is_a_loud_error(monkeypatch):
     """A wrong teacher_score does not crash at runtime, so it must fail here."""
-    with pytest.raises(ValueError, match="no measured teacher_score"):
-        _gtl_train_command(monkeypatch, "alfworld", "global-2",
-                           "/tmp/gtl-legacy/artifacts/teachers/q25_7b_grpo_step150")
+    monkeypatch.setenv("WANDB_API_KEY", "key")
+    args = parse("train", "--dataset", "alfworld", "--method", "global-2",
+                 "--student", "student", "--teacher", ALF_TEACHER)
+    _require_common(args)
+    with pytest.raises(ValueError, match="requires --teacher-score"):
+        _build_command(args, 0)
+
+
+@pytest.mark.parametrize("value", ["0", "-0.1", "1.5"])
+def test_teacher_score_must_be_a_success_rate(value):
+    """p_T is a measured success rate; the controller rejects anything else."""
+    args = parse("train", "--dataset", "alfworld", "--method", "global-2",
+                 "--student", "student", "--teacher", ALF_TEACHER,
+                 "--teacher-score", value)
+    with pytest.raises(ValueError, match=r"must be in \(0, 1\]"):
+        _require_common(args)
+
+
+@pytest.mark.parametrize("command,method_id", [
+    ("train", "grpo"),          # no teacher at all
+    ("train", "sod"),           # a teacher, but a fixed weight that never reads p_T
+    ("eval", "global-2"),       # val_only applies no advantage schedule
+])
+def test_teacher_score_is_refused_where_nothing_reads_it(command, method_id):
+    """A silently ignored p_T reads as configured and is not."""
+    extra = ("--checkpoint", "/tmp/gtl-fixtures/models/ck") if command == "eval" else ()
+    args = parse(command, "--dataset", "alfworld", "--method", method_id,
+                 "--student", "student", "--teacher", ALF_TEACHER,
+                 "--teacher-score", "0.7", *extra)
+    with pytest.raises(ValueError, match="only read by training runs"):
+        _require_common(args)
 
 
 @pytest.mark.parametrize("prefix", ["+", "++"])
-def test_explicit_user_override_wins_and_skips_the_registry(monkeypatch, prefix):
-    """An explicit override must not require a registry entry it will not use."""
-    command = _gtl_train_command(
-        monkeypatch, "alfworld", "global-2",
-        "/tmp/gtl-legacy/artifacts/teachers/q25_7b_grpo_step150",
-        f"{prefix}algorithm.gtl.teacher_score=0.9",
-    )
+def test_explicit_hydra_override_wins_and_needs_no_flag(monkeypatch, prefix):
+    """An explicit override must not also demand the flag it supersedes."""
+    monkeypatch.setenv("WANDB_API_KEY", "key")
+    args = parse("train", "--dataset", "alfworld", "--method", "global-2",
+                 "--student", "student", "--teacher", ALF_TEACHER,
+                 f"{prefix}algorithm.gtl.teacher_score=0.9")
+    _require_common(args)
+    command, _ = _build_command(args, 0)
     supplied = [v for v in command if "gtl.teacher_score" in v]
     assert supplied == [f"{prefix}algorithm.gtl.teacher_score=0.9"]
-
-
-# ---------------------------------------------------------------------------
-# The registry is keyed on path SEGMENTS, not the basename
-#
-# verl writes every checkpoint to `<run>/global_step_<n>/actor/huggingface`, so
-# a basename-keyed registry cannot tell two teachers of the same dataset apart:
-# the WebShop 1.5B teacher ends in the generic `grpo` and the 3B one in
-# `.../global_step_150`.  Matching segments fixes that but makes a generic key
-# dangerous in the other direction, hence the specificity guard.
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("dataset,teacher,expected", MEASURED_TEACHERS)
-def test_every_managed_teacher_resolves(dataset, teacher, expected):
-    score = teacher_scores.lookup(dataset, teacher)
-    assert score is not None, f"{dataset} {teacher} is unregistered"
-    assert score.value == expected
-
-
-def test_no_registry_key_is_a_generic_checkpoint_segment():
-    """A key like `grpo` would claim every checkpoint filed under one."""
-    for dataset, key in teacher_scores.TEACHER_SCORES:
-        anchor = key.split("/")[0]
-        assert anchor not in teacher_scores.GENERIC_SEGMENTS, f"({dataset}, {key})"
-
-
-def test_an_unrelated_checkpoint_under_a_generic_segment_stays_unmeasured():
-    """Regression: a bare `grpo` key handed this path the 1.5B's score."""
-    assert teacher_scores.lookup(
-        "webshop",
-        "checkpoints/webshop/grpo/qwen2.5-7b-instruct/teacher-none/"
-        "some-future-run/global_step_150/actor/huggingface",
-    ) is None
-
-
-def test_webshop_3b_teacher_no_longer_needs_a_hand_written_override(monkeypatch):
-    command = _gtl_train_command(monkeypatch, "webshop", "global-2", WS3B_TEACHER)
-    assert "+algorithm.gtl.teacher_score=0.5859375" in command
-
-
-def test_two_teachers_of_one_dataset_resolve_independently():
-    """The collision this registry's segment matching exists to survive."""
-    small = teacher_scores.lookup("webshop", WS_TEACHER)
-    large = teacher_scores.lookup("webshop", WS3B_TEACHER)
-    assert small is not None and large is not None
-    assert small.value != large.value
