@@ -5,37 +5,45 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # ---------------------------------------------------------------------------
 # Conda / micromamba resolver: prefer micromamba (faster), fall back to conda.
 # Override either variable to point at a non-standard binary.
+#
+# The resolver assigns these globals rather than echoing its choice: capturing
+# it with `$(...)` would run the function in a subshell, so both the binary it
+# discovered and its `exit 1` would be discarded by the parent.
 # ---------------------------------------------------------------------------
+MICROMAMBA="${MICROMAMBA:-}"
+CONDA_CMD="${CONDA_CMD:-}"
+_CONDA_BACKEND=
+
 _find_conda_cmd() {
   # 1. Caller-supplied micromamba
-  if [[ -n "${MICROMAMBA:-}" && -x "${MICROMAMBA}" ]]; then
-    echo micromamba; return
+  if [[ -n "${MICROMAMBA}" && -x "${MICROMAMBA}" ]]; then
+    _CONDA_BACKEND=micromamba; return
   fi
   # 2. Bundled micromamba under the checkout
   local bundled="${ROOT}/micromamba/bin/micromamba"
   if [[ -x "${bundled}" ]]; then
-    MICROMAMBA="${bundled}"; echo micromamba; return
+    MICROMAMBA="${bundled}"; _CONDA_BACKEND=micromamba; return
   fi
   # 3. micromamba on PATH
   if command -v micromamba >/dev/null 2>&1; then
-    MICROMAMBA=micromamba; echo micromamba; return
+    MICROMAMBA=micromamba; _CONDA_BACKEND=micromamba; return
   fi
   # 4. Caller-supplied conda / mamba
-  if [[ -n "${CONDA_CMD:-}" && -x "$(command -v "${CONDA_CMD}" 2>/dev/null)" ]]; then
-    echo conda; return
+  if [[ -n "${CONDA_CMD}" ]] && command -v "${CONDA_CMD}" >/dev/null 2>&1; then
+    _CONDA_BACKEND=conda; return
   fi
   # 5. conda / mamba on PATH (prefer mamba)
   if command -v mamba >/dev/null 2>&1; then
-    CONDA_CMD=mamba; echo conda; return
+    CONDA_CMD=mamba; _CONDA_BACKEND=conda; return
   fi
   if command -v conda >/dev/null 2>&1; then
-    CONDA_CMD=conda; echo conda; return
+    CONDA_CMD=conda; _CONDA_BACKEND=conda; return
   fi
   printf 'No conda/mamba/micromamba found.  Install one, or set MICROMAMBA= or CONDA_CMD=.\n' >&2
   exit 1
 }
 
-_CONDA_BACKEND="$(_find_conda_cmd)"
+_find_conda_cmd
 
 _create_env() {
   local prefix="$1" python_ver="$2"
