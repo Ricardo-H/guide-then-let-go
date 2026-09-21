@@ -81,9 +81,24 @@ case "${ENV_NAME}" in
     "${SCIWORLD_ENV}/bin/python" -c 'from agent_system.environments.env_package.sciworld import build_sciworld_envs, sciworld_projection; print("ScienceWorld package OK")'
     ;;
   all)
-    "$0" alfworld
-    "$0" webshop
-    "$0" sciworld
+    # Check every dataset even after one fails. Aborting at the first failure
+    # hides the state of the rest, and the first failure is usually WebShop's
+    # assets -- a manual download that not everyone needs -- which is no reason
+    # to leave ALFWorld and ScienceWorld unverified.
+    rc=0
+    failed=()
+    for dataset in alfworld webshop sciworld; do
+      printf '\n--- %s ---\n' "${dataset}"
+      "$0" "${dataset}" || { failed+=("${dataset}"); rc=1; }
+    done
+    printf '\n=== summary ===\n'
+    for dataset in alfworld webshop sciworld; do
+      case " ${failed[*]:-} " in
+        *" ${dataset} "*) printf '%-10s FAILED\n' "${dataset}" ;;
+        *)                printf '%-10s ok\n'     "${dataset}" ;;
+      esac
+    done
+    exit "${rc}"
     ;;
   *)
     printf 'usage: %s [alfworld|webshop|sciworld|all]\n' "$0" >&2
