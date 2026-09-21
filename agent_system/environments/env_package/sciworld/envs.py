@@ -36,13 +36,13 @@ RLVMR_REFERENCE_IDX_DIR = os.path.join(VARIATIONS_IDX_DIR, 'rlvmr_reference')
 # Episode return for a solved task, matching the 0-10 band ALFWorld and WebShop
 # use.  The reward is binary and terminal (RLVMR's ``10.0 * float(won)``), so the
 # return is exactly 0.0 or 10.0 -- ScienceWorld's partial-credit score does not
-# leak into it.  See SOURCE.md for why we follow RLVMR here rather than shaping a
-# dense per-step reward out of the score delta.
+# leak into it, rather than being shaped into a dense per-step reward out of the
+# score delta.
 MAX_EPISODE_REWARD = 10.0
 # Full credit in ScienceWorld's own 0-100 currency.  The simulator clamps its score to
 # 1.0 exactly when its own isCompleted() fires (Goal.scala:117 vs :125-129), so this is
-# the score-side half of the completion test; see SOURCE.md, "the Scala-level judgement
-# chain".  We require it *in addition to* the raw flag rather than instead of it,
+# the score-side half of the completion test.  We require it *in addition to* the raw
+# flag rather than instead of it,
 # because int(round(100 * score)) at scienceworld.py:421 rounds 1 - 1/(n(n+1)) up to
 # 100 once a task has >= 14 ordered subgoals -- on its own this threshold would be
 # LOOSER than the flag, not stricter.
@@ -248,7 +248,7 @@ class SciWorldWorker:
         #
         # This is a deliberate divergence from RLVMR, which gates on
         # ``done and score > 0`` (kept below as a reference metric).  The two agree
-        # except on the truncation path -- see SOURCE.md.
+        # except on the truncation path.
         info['won'] = bool(
             raw_completed
             and score >= STRICT_SUCCESS_SCORE
@@ -259,7 +259,7 @@ class SciWorldWorker:
         # Reference-only: the score-side half of the test on its own.  Reported so a
         # disagreement with ``won`` is visible -- score >= 100 without the flag is the
         # >= 14-subgoal rounding corner, the flag without score >= 100 would mean the
-        # clamp identity in SOURCE.md no longer holds in the installed wheel.
+        # Goal.scala clamp identity no longer holds in the installed wheel.
         info['strict_won'] = bool(score >= STRICT_SUCCESS_SCORE)
 
         # Reference-only: RLVMR's literal definition, so our numbers stay comparable to
@@ -304,8 +304,9 @@ class SciWorldWorker:
         py4j round trip is negligible next to the
         ``get_valid_action_object_combinations()`` call ``_enrich`` already makes.
 
-        If a future wheel drops the accessor, fall back to the score identity proven in
-        SOURCE.md (completed <=> score == 100) and NOT to ``done`` -- the fallback must
+        If a future wheel drops the accessor, fall back to the score identity noted at
+        ``STRICT_SUCCESS_SCORE`` (completed <=> score == 100) and NOT to ``done`` -- the
+        fallback must
         never be able to admit a truncated episode.
         """
         server = getattr(self.env, 'server', None)

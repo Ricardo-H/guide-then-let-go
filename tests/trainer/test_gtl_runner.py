@@ -665,9 +665,8 @@ def test_sciworld_train_uses_rlvmr_reference_params(monkeypatch):
     # configuration for this environment. OPID ships a modified fork; where the two
     # disagree we follow RLVMR, since that is what its published numbers used.
     # micro-batch and gpu_memory_utilization are throughput-only knobs and used to
-    # carry ALFWorld's 32 / 0.6; the probe measured RLVMR's 16 / 0.5 as
-    # indistinguishable (67.0s vs 66.6s per step, 10-13% step-to-step spread), so they
-    # are matched too and no row of the SOURCE.md settings table differs.
+    # carry ALFWorld's 32 / 0.6; a per-step probe measured RLVMR's 16 / 0.5 as
+    # indistinguishable, so they are matched too.
     assert "actor_rollout_ref.actor.ppo_mini_batch_size=256" in command
     assert "actor_rollout_ref.actor.ppo_micro_batch_size_per_gpu=16" in command
     assert "actor_rollout_ref.rollout.log_prob_micro_batch_size_per_gpu=16" in command

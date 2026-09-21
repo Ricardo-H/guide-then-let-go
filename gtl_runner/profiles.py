@@ -227,14 +227,9 @@ SCIWORLD_TRAIN_OVERRIDES: tuple[str, ...] = (
     "actor_rollout_ref.actor.ppo_mini_batch_size=256",
     # RLVMR's micro-batch and KV-cache fraction. These are throughput knobs, not
     # training math (256/8 = 32 per GPU either way, so the gradient is identical), and
-    # we originally carried ALFWorld's 32 / 0.6. A per-step probe
-    # measured all three candidates at bs16 over 3 steps each: default 32/0.6 = 66.6s
-    # per step, RLVMR's 16/0.5 = 67.0s, and 32/0.75 = 73.1s. The step-to-step spread is
-    # 10-13% (at bs16 only 16 task/variation pairs are drawn per step, so episode
-    # lengths swing), so the first two are indistinguishable and raising the KV cache
-    # measurably does not help -- generation here is not KV-bound. We therefore take
-    # RLVMR's values, which costs nothing and lets every row of the settings table in
-    # env_package/SOURCE.md read "same" instead of "differs but argued harmless".
+    # we originally carried ALFWorld's 32 / 0.6. A per-step probe found the two
+    # indistinguishable, so we take RLVMR's values and leave no row of the reference
+    # configuration unmatched.
     "actor_rollout_ref.actor.ppo_micro_batch_size_per_gpu=16",
     "actor_rollout_ref.rollout.log_prob_micro_batch_size_per_gpu=16",
     "actor_rollout_ref.ref.log_prob_micro_batch_size_per_gpu=16",
