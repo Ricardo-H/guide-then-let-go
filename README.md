@@ -206,17 +206,41 @@ ScienceWorld evaluation runs under RLVMR's protocol by default
 ([`RLVMR_EVAL_COMPAT`](gtl_runner/cli.py)), which reads their variation index —
 run `download_rlvmr_index.py` first, as above.
 
+To exercise the whole evaluation path before you have trained anything, point
+`prompt_only` at a base model — it needs no teacher and no checkpoint of ours:
+
+```bash
+scripts/gtl/eval_alfworld.sh --method prompt_only \
+  --student models/qwen2.5-1.5b-instruct --checkpoint models/qwen2.5-1.5b-instruct \
+  --env-seeds 0 --rollout-seeds 0 --splits eval_out_of_distribution \
+  --gpus 8 --wandb offline --execute
+```
+
+On 8×H100 that finishes in about ten minutes and writes a `summary.json` with
+`val/success_rate` near 0.06 — the untrained baseline, and a cheap way to
+confirm the environment, the rollout loop and the scoring all work.
+
 ---
 
 ## Outputs
 
 ```text
-logs/<id>/{run.log,RUN_ARGV.txt}            trajectories/<id>/
-evaluations/<id>/{env-<e>/rollout-<r>/<split>/, summary.json, per_cell.tsv}
-${GTL_CHECKPOINT_ROOT}/<id>/global_step_<n>/actor/
-
 <id> = <dataset>/<method>/<student>/teacher-<teacher>/<run-id>
+
+training    logs/<id>/{run.log,RUN_ARGV.txt,run_config.json}
+            trajectories/<id>/
+            ${GTL_CHECKPOINT_ROOT}/<id>/global_step_<n>/actor/
+
+evaluation  evaluations/<id>/{summary.json,per_cell.tsv}
+            evaluations/<id>/env-<e>/rollout-<r>/<split>/
+                {run.log,metrics.json,run_status.json,trajectories/}
 ```
+
+An evaluation keeps its own `run.log` beside the cell it belongs to, not under
+`logs/`. `summary.json` aggregates the grid — `complete` says whether every
+env-seed × rollout-seed × split cell finished, and each metric carries `mean`,
+`sample_sd` and `sem` across cells; `per_cell.tsv` is the same numbers, one row
+per cell.
 
 Everything but checkpoints stays under `$GTL_ROOT`, where it is small and
 greppable. Point `GTL_CHECKPOINT_ROOT` at a large filesystem for anything past 7B.
