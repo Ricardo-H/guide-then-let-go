@@ -20,6 +20,24 @@ case "${ENV_NAME}" in
       exit 1
     }
     test -f "${GTL_ROOT}/agent_system/environments/env_package/alfworld/configs/config_tw.yaml"
+    # config_tw.yaml points at $ALFWORLD_DATA for both the game files and the
+    # PDDL logic, and importing the package proves none of it is present. Check
+    # what `alfworld-download -f` writes, or setup reports ok and the run dies
+    # later inside a Ray worker.
+    for asset in json_2.1.1/train json_2.1.1/valid_seen json_2.1.1/valid_unseen; do
+      test -d "${ALFWORLD_DATA}/${asset}" || {
+        printf 'Missing ALFWorld game files: %s/%s\n' "${ALFWORLD_DATA}" "${asset}" >&2
+        printf 'Fetch them with `%s/bin/alfworld-download -f`.\n' "${GTL_ENV}" >&2
+        exit 1
+      }
+    done
+    for asset in logic/alfred.pddl logic/alfred.twl2; do
+      test -s "${ALFWORLD_DATA}/${asset}" || {
+        printf 'Missing ALFWorld logic file: %s/%s\n' "${ALFWORLD_DATA}" "${asset}" >&2
+        printf 'Fetch it with `%s/bin/alfworld-download -f`.\n' "${GTL_ENV}" >&2
+        exit 1
+      }
+    done
     "${GTL_ENV}/bin/python" -c 'from agent_system.environments.env_package.alfworld import build_alfworld_envs, alfworld_projection; print("ALFWorld package OK")'
     ;;
   webshop)
@@ -32,7 +50,9 @@ case "${ENV_NAME}" in
       exit 1
     }
     test -f "${GTL_ROOT}/agent_system/environments/env_package/webshop/webshop/setup.sh"
-    for asset in items_shuffle_1000.json items_ins_v2_1000.json; do
+    # All three JSONs are required: the engine opens items_human_ins.json
+    # unconditionally, even under the profile default human_goals=false.
+    for asset in items_shuffle_1000.json items_ins_v2_1000.json items_human_ins.json; do
       test -s "${WEBSHOP_DATA}/${asset}" || {
         printf 'Missing WebShop asset: %s/%s\n' "${WEBSHOP_DATA}" "${asset}" >&2
         printf 'The upstream Google Drive link may require a browser cookie or manual download.\n' >&2
@@ -41,6 +61,8 @@ case "${ENV_NAME}" in
     done
     test -s "${WEBSHOP_SEARCH_ENGINE}/indexes_1k/segments_1" || {
       printf 'Missing WebShop Lucene index: %s/indexes_1k\n' "${WEBSHOP_SEARCH_ENGINE}" >&2
+      printf 'Build it from the catalog: %s/bin/python %s/scripts/gtl/build_webshop_index.py\n' \
+        "${GTL_WEBSHOP_ENV}" "${GTL_ROOT}" >&2
       exit 1
     }
     # Importing the package alone does not touch the vendored engine, which is
@@ -88,6 +110,18 @@ print("WebShop package OK")'
     # which is the one thing a present variation index does not by itself establish.
     "${SCIWORLD_ENV}/bin/python" -c 'from scienceworld import ScienceWorldEnv; e = ScienceWorldEnv(None, None, envStepLimit=1); e.close(); print("scienceworld wheel + bundled jar OK")'
     "${SCIWORLD_ENV}/bin/python" -c 'from agent_system.environments.env_package.sciworld import build_sciworld_envs, sciworld_projection; print("ScienceWorld package OK")'
+    # Eval defaults to RLVMR ordering, which reads a reference index this
+    # repository does not redistribute. Training does not, so this is a warning
+    # rather than a failure -- `eval_sciworld.sh` preflights it properly.
+    for level in L0 L1 L2; do
+      ref="${GTL_ROOT}/agent_system/environments/env_package/sciworld/variations_idx/rlvmr_reference/${level}_idx.json"
+      test -s "${ref}" || {
+        printf 'note: RLVMR reference index absent (%s).\n' "${ref}" >&2
+        printf '      Training is unaffected; evaluation needs `%s/bin/python %s/scripts/gtl/download_rlvmr_index.py`.\n' \
+          "${SCIWORLD_ENV}" "${GTL_ROOT}" >&2
+        break
+      }
+    done
     ;;
   all)
     # Check every dataset even after one fails. Aborting at the first failure

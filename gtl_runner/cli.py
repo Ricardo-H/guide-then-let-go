@@ -54,12 +54,14 @@ from gtl_runner.profiles import (
 # part of this module's surface (tests and sibling scripts import them).
 from gtl_runner.paths import (  # noqa: E402
     GTL_ROOT,
+    ALFWORLD_DATA,
     CKPT_ROOT,
     EVALUATION_ROOT,
     LEGACY_CKPT_ROOT,
     LOG_ROOT,
-    GTL_ROOT,
     TRAJECTORY_ROOT,
+    WEBSHOP_DATA,
+    WEBSHOP_SEARCH_ENGINE,
 )
 
 
@@ -816,6 +818,52 @@ def _preflight(args: argparse.Namespace, method, profile) -> None:
             raise ValueError(
                 "ScienceWorld needs a JVM on PATH but 'java' was not found; "
                 "source scripts/gtl_env.sh to put the bundled OpenJDK 21 on PATH"
+            )
+        # Eval defaults to RLVMR's ordering, which reads a reference index this
+        # repository does not redistribute.  Without this check the run reaches
+        # env construction inside a Ray actor before it notices.
+        if args.command == "eval" and RLVMR_EVAL_COMPAT:
+            for level in (0, 1, 2):
+                ref = idx_dir / "rlvmr_reference" / f"L{level}_idx.json"
+                if not ref.is_file() or ref.stat().st_size == 0:
+                    raise ValueError(
+                        f"RLVMR reference index missing or empty: {ref}; evaluation reads it "
+                        "for item-for-item comparison. Fetch it with "
+                        "python scripts/gtl/download_rlvmr_index.py (training does not need it)"
+                    )
+    elif args.dataset == "alfworld":
+        # config_tw.yaml resolves the game files and the PDDL logic out of
+        # $ALFWORLD_DATA. They come from `alfworld-download -f`, which nothing
+        # else in the launch path verifies.
+        for relative in ("json_2.1.1/train", "json_2.1.1/valid_seen", "json_2.1.1/valid_unseen"):
+            if not (ALFWORLD_DATA / relative).is_dir():
+                raise ValueError(
+                    f"ALFWorld game files missing: {ALFWORLD_DATA / relative}; fetch them with "
+                    "./conda-envs/alfworld/bin/alfworld-download -f"
+                )
+        for relative in ("logic/alfred.pddl", "logic/alfred.twl2"):
+            path = ALFWORLD_DATA / relative
+            if not path.is_file() or path.stat().st_size == 0:
+                raise ValueError(
+                    f"ALFWorld logic file missing or empty: {path}; fetch it with "
+                    "./conda-envs/alfworld/bin/alfworld-download -f"
+                )
+    elif args.dataset == "webshop":
+        # The engine opens all three catalog files, items_human_ins.json
+        # unconditionally, and searches a Lucene index that has to be built
+        # locally. Every one of those failures otherwise lands in a Ray worker.
+        for name in ("items_shuffle_1000.json", "items_ins_v2_1000.json", "items_human_ins.json"):
+            path = WEBSHOP_DATA / name
+            if not path.is_file() or path.stat().st_size == 0:
+                raise ValueError(
+                    f"WebShop catalog file missing or empty: {path}; it is a manual download, "
+                    "see the WebShop row of the Datasets table in README.md"
+                )
+        index_dir = WEBSHOP_SEARCH_ENGINE / "indexes_1k"
+        if not (index_dir / "segments_1").exists():
+            raise ValueError(
+                f"WebShop Lucene index missing: {index_dir}; build it from the catalog with "
+                "python scripts/gtl/build_webshop_index.py (run it with the WebShop interpreter)"
             )
 
 

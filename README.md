@@ -108,12 +108,22 @@ place. Assets go under `$GTL_ROOT/data/`.
 | --- | --- | --- |
 | ALFWorld | `./conda-envs/alfworld/bin/alfworld-download -f` | `eval_in_distribution`, `eval_out_of_distribution` |
 | WebShop | manual download — follow [princeton-nlp/WebShop](https://github.com/princeton-nlp/WebShop) | `default` |
-| ScienceWorld | already in the repository (`sciworld/variations_idx/`) | `seen`, `unseen`, `unseen_task` |
+| ScienceWorld | already in the repository (`agent_system/environments/env_package/sciworld/variations_idx/`) | `seen`, `unseen`, `unseen_task` |
 
 WebShop needs `items_shuffle_1000.json`, `items_ins_v2_1000.json` and
-`items_human_ins.json` under `data/webshop/`, plus the prebuilt Lucene index at
-`data/webshop/search_engine/indexes_1k/`. Its assets are the one thing no script
-here can fetch for you.
+`items_human_ins.json` under `data/webshop/`. Those three are the one thing no
+script here can fetch for you — upstream distributes them through Google Drive,
+which may want a browser. Once they are in place, build the Lucene index the
+catalog is searched through:
+
+```bash
+./conda-envs/webshop/bin/python scripts/gtl/build_webshop_index.py   # -> data/webshop/search_engine/indexes_1k/
+```
+
+> **Build the index yourself rather than copying one in.** A Lucene index
+> written by a different pyserini opens without error and then returns no hits,
+> so every search comes back empty and the reward is a clean zero — which reads
+> exactly like a method that does not work.
 
 > **Evaluating ScienceWorld also needs RLVMR's variation index.** It is not
 > redistributed here (upstream license is NOASSERTION), so fetch it once:

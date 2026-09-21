@@ -814,9 +814,36 @@ def _seed_data_root(tmp_path, train_rows=16, test_rows=128):
     return data_root
 
 
+def _seed_alfworld_assets(root, monkeypatch):
+    """Lay out what `alfworld-download -f` writes, and point preflight at it."""
+    data = root / "alfworld"
+    for relative in ("json_2.1.1/train", "json_2.1.1/valid_seen", "json_2.1.1/valid_unseen"):
+        (data / relative).mkdir(parents=True)
+    (data / "logic").mkdir(parents=True)
+    (data / "logic" / "alfred.pddl").write_text("(define (domain alfred))")
+    (data / "logic" / "alfred.twl2").write_text("grammar")
+    monkeypatch.setattr("gtl_runner.cli.ALFWORLD_DATA", data)
+    return data
+
+
+def _seed_webshop_assets(root, monkeypatch):
+    """Lay out the manual catalog download plus a built Lucene index."""
+    data = root / "webshop"
+    data.mkdir(parents=True)
+    for name in ("items_shuffle_1000.json", "items_ins_v2_1000.json", "items_human_ins.json"):
+        (data / name).write_text("[]")
+    index = data / "search_engine" / "indexes_1k"
+    index.mkdir(parents=True)
+    (index / "segments_1").write_text("")
+    monkeypatch.setattr("gtl_runner.cli.WEBSHOP_DATA", data)
+    monkeypatch.setattr("gtl_runner.cli.WEBSHOP_SEARCH_ENGINE", data / "search_engine")
+    return data
+
+
 def test_preflight_passes_for_valid_eval(tmp_path, monkeypatch):
     monkeypatch.setattr("gtl_runner.cli.GTL_ROOT", tmp_path)
     _seed_data_root(tmp_path)
+    _seed_alfworld_assets(tmp_path, monkeypatch)
     ckpt = tmp_path / "ckpt"
     ckpt.mkdir()
     (ckpt / "config.json").write_text("{}")
@@ -958,6 +985,7 @@ def test_preflight_allows_external_student_when_explicit(tmp_path, monkeypatch):
     monkeypatch.setattr("gtl_runner.cli.GTL_ROOT", tmp_path / "root")
     root = tmp_path / "root"
     _seed_data_root(root)
+    _seed_alfworld_assets(root, monkeypatch)
     external = tmp_path / "model"
     external.mkdir()
     args = parse(
@@ -965,6 +993,97 @@ def test_preflight_allows_external_student_when_explicit(tmp_path, monkeypatch):
         "--allow-external-assets",
     )
     _preflight(args, get_method("grpo"), get_profile("alfworld"))
+
+
+def test_preflight_raises_on_missing_alfworld_game_files(tmp_path, monkeypatch):
+    """`alfworld-download -f` output is not implied by an importable package."""
+    monkeypatch.setattr("gtl_runner.cli.GTL_ROOT", tmp_path)
+    _seed_data_root(tmp_path)
+    monkeypatch.setattr("gtl_runner.cli.ALFWORLD_DATA", tmp_path / "alfworld")
+    student = tmp_path / "student"
+    student.mkdir()
+    args = parse("train", "--dataset", "alfworld", "--method", "grpo", "--student", str(student))
+    with pytest.raises(ValueError, match="ALFWorld game files missing"):
+        _preflight(args, get_method("grpo"), get_profile("alfworld"))
+
+
+def test_preflight_raises_on_missing_webshop_human_instructions(tmp_path, monkeypatch):
+    """items_human_ins.json is opened unconditionally, so it is not optional."""
+    monkeypatch.setattr("gtl_runner.cli.GTL_ROOT", tmp_path)
+    _seed_data_root(tmp_path)
+    data = _seed_webshop_assets(tmp_path, monkeypatch)
+    (data / "items_human_ins.json").unlink()
+    student = tmp_path / "student"
+    student.mkdir()
+    args = parse("train", "--dataset", "webshop", "--method", "grpo", "--student", str(student))
+    with pytest.raises(ValueError, match="items_human_ins.json"):
+        _preflight(args, get_method("grpo"), get_profile("webshop"))
+
+
+def test_preflight_raises_on_missing_webshop_index(tmp_path, monkeypatch):
+    monkeypatch.setattr("gtl_runner.cli.GTL_ROOT", tmp_path)
+    _seed_data_root(tmp_path)
+    data = _seed_webshop_assets(tmp_path, monkeypatch)
+    (data / "search_engine" / "indexes_1k" / "segments_1").unlink()
+    student = tmp_path / "student"
+    student.mkdir()
+    args = parse("train", "--dataset", "webshop", "--method", "grpo", "--student", str(student))
+    with pytest.raises(ValueError, match="build_webshop_index.py"):
+        _preflight(args, get_method("grpo"), get_profile("webshop"))
+
+
+def test_preflight_accepts_seeded_webshop_assets(tmp_path, monkeypatch):
+    monkeypatch.setattr("gtl_runner.cli.GTL_ROOT", tmp_path)
+    _seed_data_root(tmp_path)
+    _seed_webshop_assets(tmp_path, monkeypatch)
+    student = tmp_path / "student"
+    student.mkdir()
+    args = parse("train", "--dataset", "webshop", "--method", "grpo", "--student", str(student))
+    # Should not raise.
+    _preflight(args, get_method("grpo"), get_profile("webshop"))
+
+
+def _seed_sciworld_idx(root, *, rlvmr):
+    idx_dir = root / "agent_system/environments/env_package/sciworld/variations_idx"
+    idx_dir.mkdir(parents=True)
+    for level in (0, 1, 2):
+        (idx_dir / f"L{level}_idx.json").write_text("{}")
+    if rlvmr:
+        (idx_dir / "rlvmr_reference").mkdir()
+        for level in (0, 1, 2):
+            (idx_dir / "rlvmr_reference" / f"L{level}_idx.json").write_text("{}")
+    return idx_dir
+
+
+def test_preflight_raises_when_rlvmr_reference_missing_on_eval(tmp_path, monkeypatch):
+    """Eval defaults to RLVMR ordering, which reads an index we do not ship."""
+    pytest.importorskip("scienceworld")
+    monkeypatch.setattr("gtl_runner.cli.GTL_ROOT", tmp_path)
+    monkeypatch.setattr("gtl_runner.cli.shutil.which", lambda _: "/usr/bin/java")
+    _seed_data_root(tmp_path)
+    _seed_sciworld_idx(tmp_path, rlvmr=False)
+    ckpt = tmp_path / "ckpt"
+    ckpt.mkdir()
+    (ckpt / "config.json").write_text("{}")
+    (ckpt / "model.safetensors").write_text("")
+    args = parse("eval", "--dataset", "sciworld", "--method", "grpo", "--student", "s",
+                 "--checkpoint", str(ckpt))
+    with pytest.raises(ValueError, match="RLVMR reference index missing"):
+        _preflight(args, get_method("grpo"), get_profile("sciworld"))
+
+
+def test_preflight_does_not_require_rlvmr_reference_on_train(tmp_path, monkeypatch):
+    """Training reads the jar-derived index only, so the reference stays optional."""
+    pytest.importorskip("scienceworld")
+    monkeypatch.setattr("gtl_runner.cli.GTL_ROOT", tmp_path)
+    monkeypatch.setattr("gtl_runner.cli.shutil.which", lambda _: "/usr/bin/java")
+    _seed_data_root(tmp_path)
+    _seed_sciworld_idx(tmp_path, rlvmr=False)
+    student = tmp_path / "student"
+    student.mkdir()
+    args = parse("train", "--dataset", "sciworld", "--method", "grpo", "--student", str(student))
+    # Should not raise.
+    _preflight(args, get_method("grpo"), get_profile("sciworld"))
 
 
 # ---------------------------------------------------------------------------

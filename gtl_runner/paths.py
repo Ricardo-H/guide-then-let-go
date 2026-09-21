@@ -49,8 +49,14 @@ TRAJECTORY_ROOT = _path("GTL_TRAJECTORY_ROOT", GTL_ROOT / "trajectories")
 LOG_ROOT = _path("GTL_LOG_ROOT", GTL_ROOT / "logs")
 WANDB_DIR = _path("WANDB_DIR", GTL_ROOT / "wandb")
 
+# Per-environment asset roots.  ALFWorld's come from ``alfworld-download``,
+# WebShop's are a manual download plus a Lucene index built from it, so the
+# preflight checks them by name rather than trusting a directory exists.
+ALFWORLD_DATA = _path("ALFWORLD_DATA", DATA_ROOT / "alfworld")
+WEBSHOP_DATA = _path("WEBSHOP_DATA", DATA_ROOT / "webshop")
+WEBSHOP_SEARCH_ENGINE = _path("WEBSHOP_SEARCH_ENGINE", WEBSHOP_DATA / "search_engine")
+
 __all__ = [
-    "GTL_ROOT",
     "GTL_ROOT",
     "DATA_ROOT",
     "MODEL_ROOT",
@@ -60,4 +66,7 @@ __all__ = [
     "TRAJECTORY_ROOT",
     "LOG_ROOT",
     "WANDB_DIR",
+    "ALFWORLD_DATA",
+    "WEBSHOP_DATA",
+    "WEBSHOP_SEARCH_ENGINE",
 ]
