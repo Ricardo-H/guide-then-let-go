@@ -112,11 +112,19 @@ if [[ "${install_profile}" == webshop ]]; then
   PIP_CACHE_DIR="${ROOT}/cache/pip" "${prefix}/bin/python" -m pip install \
     -r "${ROOT}/agent_system/environments/env_package/webshop/webshop/requirements.txt"
 fi
-# flash-attn is not in the requirements file: it has no universal wheel, so pip
-# falls back to a source build that needs torch already present. Installed last,
-# and skipped if it is already importable.
+# flash-attn is not in the requirements file: it has no universal wheel, so its
+# setup.py resolves one at build time and needs torch already present. Installed
+# last, and skipped if it is already importable.
+#
+# TMPDIR is pinned next to the pip cache because that setup.py fetches the
+# prebuilt wheel into the build directory and then *renames* it into pip's wheel
+# cache. A rename is not a copy, so it fails with EXDEV ("Invalid cross-device
+# link") whenever /tmp and the checkout are on different filesystems -- the usual
+# case when the checkout lives on a data disk.
 if ! "${prefix}/bin/python" -c 'import flash_attn' >/dev/null 2>&1; then
-  PIP_CACHE_DIR="${ROOT}/cache/pip" "${prefix}/bin/python" -m pip install \
+  mkdir -p "${ROOT}/cache/tmp"
+  PIP_CACHE_DIR="${ROOT}/cache/pip" TMPDIR="${ROOT}/cache/tmp" \
+    "${prefix}/bin/python" -m pip install \
     --no-build-isolation 'flash-attn==2.8.3.post1'
 fi
 "${prefix}/bin/python" -m pip install --no-deps -e "${ROOT}"
