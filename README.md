@@ -1,15 +1,18 @@
 # Guide, Then Let Go
 
-Outcome-gap annealed on-policy distillation for sparse-reward agentic RL.
-Official implementation; paper TBD. Environments: ALFWorld, WebShop, ScienceWorld.
+**Outcome-gap annealed on-policy distillation for sparse-reward agentic RL.**
+
+Official implementation; paper TBD. Environments: **ALFWorld**, **WebShop**, **ScienceWorld**.
 
 This file covers how to run the code. Training and evaluation protocols,
 hyperparameters and results are in the paper's appendix.
 
+---
+
 ## Method
 
-GRPO runs for the whole budget. The teacher adds a KD term whose weight is the
-outcome gap, and is dropped for good once the student catches up:
+GRPO runs for the whole budget. A teacher adds a KD term whose weight is the
+*outcome gap*, and is dropped for good once the student catches up.
 
 ```
 before handoff:  L_t = L_GRPO + λ_max · q_t · L_OPD
@@ -18,113 +21,124 @@ after handoff:   L_t = L_GRPO
 q_t = max(1 − p_{S,t} / p_T, 0)
 ```
 
-`L_OPD` is a reverse KL (k3) against an external teacher, teacher log-probs
-detached. `p_T` is the teacher's measured training success rate; `p_{S,t}` is the
-student's over a trailing five-step window. The first time `p_{S,t} ≥ p_T` the
-handoff latches irreversibly and the teacher forward pass is skipped.
+- `L_OPD` — reverse KL (k3) against an external teacher, teacher log-probs detached.
+- `p_T` — the teacher's measured training success rate.
+- `p_{S,t}` — the student's, over a trailing five-step window.
+- The first time `p_{S,t} ≥ p_T` the handoff **latches irreversibly** and the
+  teacher forward pass is skipped for the rest of training.
 
 Controller [gtl_gated_soft.py](verl/trainer/ppo/gtl_gated_soft.py) →
 [sod_ray_trainer.py](verl/trainer/ppo/sod_ray_trainer.py); KD loss in
 [dp_actor.py](verl/workers/actor/dp_actor.py). Config namespace `algorithm.gtl.*`.
 
-| `--method` | Trainer | Teacher | Teacher weight |
-| --- | --- | :---: | --- |
-| `global-2` | `main_sod` | yes | outcome-gap gate, irreversible handoff (this paper) |
-| `grpo_opd` | `main_sod` | yes | fixed |
-| `sod` | `main_sod` | yes | per-turn, from measured disagreement |
-| `atod` | `main_atod` | yes | fixed 80-step anneal, plus T-DUR |
-| `grpo` | `main_ppo` | no | baseline, and how teachers are trained |
-| `prompt_only` | `main_ppo` | no | evaluation only |
+| `--method` | Teacher | Teacher weight |
+| --- | :---: | --- |
+| **`global-2`** | yes | outcome-gap gate, irreversible handoff — **this paper** |
+| `grpo` | — | baseline, and how teachers are trained |
+| `grpo_opd` | yes | fixed |
+| `sod` | yes | per-turn, from measured disagreement |
+| `atod` | yes | fixed 80-step anneal, plus T-DUR |
+| `prompt_only` | — | evaluation only |
 
 Each row's exact configuration is in [gtl_runner/methods.py](gtl_runner/methods.py);
 per-dataset parameters are in [gtl_runner/profiles.py](gtl_runner/profiles.py).
 
-## Setup
+---
 
-Python 3.12, PyTorch 2.8.0 (cu128), vLLM 0.11.0, FlashAttention 2.8.3.post1,
-Ray 2.50.0, Transformers 4.57.3.
-
-`build_env.sh` creates the conda environments. It uses **micromamba** if
-available (fastest), and falls back to `mamba` or `conda` automatically. Any
-of the three works; install whichever you prefer:
-
-```bash
-# micromamba (recommended — fast, no base env needed)
-"${SHELL}" <(curl -L micro.mamba.pm/install.sh)   # then open a new shell
-
-# or: conda / mamba via Miniforge
-# https://github.com/conda-forge/miniforge
-```
-
-Then build the environments:
+## Quick start
 
 ```bash
 export GTL_ROOT=/path/to/guide-then-let-go
-cd "$GTL_ROOT"
-source scripts/gtl_env.sh
+cd "$GTL_ROOT" && source scripts/gtl_env.sh
+PY=./conda-envs/alfworld/bin/python
 
-scripts/gtl/build_env.sh gtl       # trainer env; ALFWorld and ScienceWorld share it
-scripts/gtl/build_env.sh webshop   # WebShop needs its own: conflicting pins
+# 1. environments, then each dataset's Python dependencies
+scripts/gtl/build_env.sh gtl                    # trainer, ALFWorld, ScienceWorld
+scripts/gtl/build_env.sh webshop                # WebShop
+INSTALL=1 scripts/gtl/setup_envs.sh alfworld
+INSTALL=1 scripts/gtl/setup_envs.sh sciworld    # needs a JDK -- see Setup
 
-./conda-envs/alfworld/bin/python -m pytest tests -q   # CPU only, no assets needed
+# 2. assets (see Datasets) and base models
+./conda-envs/alfworld/bin/alfworld-download -f
+$PY scripts/gtl/download_models.py --root "$GTL_ROOT" --model all
+
+# 3. WebShop last: its assets are a manual download, and its check requires them
+INSTALL=1 scripts/gtl/setup_envs.sh webshop
+
+# 4. verify
+scripts/gtl/setup_envs.sh all                   # every env imports, every asset present
+$PY -m pytest tests -q                          # CPU only, no assets needed
 ```
 
 `scripts/gtl_env.sh` defines every path the code uses and is the reference for
-them; the train and eval launchers source it themselves.
+them; the train and eval launchers source it themselves. `$PY` below always
+means `./conda-envs/alfworld/bin/python`.
 
-**ScienceWorld requires a JDK.** `gtl_env.sh` first looks for a bundled JDK at
-`$GTL_ROOT/java/jdk/java-21-openjdk-amd64`, then checks the standard system
-locations automatically. If Java is not found, install OpenJDK 21 before
-running the ScienceWorld setup step:
+---
 
-```bash
-# Debian / Ubuntu
-sudo apt install openjdk-21-jdk
+## Setup
 
-# RHEL / CentOS / Fedora
-sudo dnf install java-21-openjdk-devel
-```
+Python 3.12 and PyTorch 2.8 (CUDA 12.8). The exact pins are in
+[requirements-qwen-cu128.txt](scripts/gtl/requirements-qwen-cu128.txt).
+
+`build_env.sh` uses whichever of **micromamba**, **mamba** or **conda** it finds
+— install any one of them ([Miniforge](https://github.com/conda-forge/miniforge)
+is the usual choice). There are two environments, because WebShop pins numpy
+1.26 / gym 0.24, which the trainer stack cannot satisfy at the same time:
+
+| Environment | Used by |
+| --- | --- |
+| `conda-envs/alfworld` | trainer, ALFWorld, ScienceWorld |
+| `conda-envs/webshop` | WebShop |
+
+> **ScienceWorld needs a JDK.** `gtl_env.sh` finds OpenJDK 21 automatically in
+> the standard system locations. If it is missing, install it first:
+> `apt install openjdk-21-jdk` (Debian/Ubuntu) or
+> `dnf install java-21-openjdk-devel` (RHEL/Fedora).
+
+---
 
 ## Datasets
 
-`INSTALL=1 scripts/gtl/setup_envs.sh all` installs each environment's Python
-dependencies and checks its assets. Without `INSTALL=1` it only checks. Assets
-go under `$GTL_ROOT/data/`:
+`scripts/gtl/setup_envs.sh <dataset>` installs that environment's Python
+dependencies when given `INSTALL=1`, and always verifies that its assets are in
+place. Assets go under `$GTL_ROOT/data/`.
+
+| Dataset | Assets | Eval splits |
+| --- | --- | --- |
+| ALFWorld | `./conda-envs/alfworld/bin/alfworld-download -f` | `eval_in_distribution`, `eval_out_of_distribution` |
+| WebShop | manual download — follow [princeton-nlp/WebShop](https://github.com/princeton-nlp/WebShop) | `default` |
+| ScienceWorld | already in the repository (`sciworld/variations_idx/`) | `seen`, `unseen`, `unseen_task` |
+
+WebShop needs `items_shuffle_1000.json`, `items_ins_v2_1000.json` and
+`items_human_ins.json` under `data/webshop/`, plus the prebuilt Lucene index at
+`data/webshop/search_engine/indexes_1k/`. Its assets are the one thing no script
+here can fetch for you.
+
+> **Evaluating ScienceWorld also needs RLVMR's variation index.** It is not
+> redistributed here (upstream license is NOASSERTION), so fetch it once:
+> `$PY scripts/gtl/download_rlvmr_index.py`. Training does not need it.
+
+---
+
+## Models
 
 ```bash
-./conda-envs/alfworld/bin/alfworld-download -f
-#   -> data/alfworld/{json_2.1.1,logic,detectors}
-
-# WebShop: follow https://github.com/princeton-nlp/WebShop
-#   -> data/webshop/{items_shuffle_1000.json,items_ins_v2_1000.json,items_human_ins.json}
-#   -> data/webshop/search_engine/indexes_1k/   (prebuilt Lucene index, OpenJDK 21)
-
-PY=./conda-envs/alfworld/bin/python
-$PY agent_system/environments/env_package/sciworld/gen_variations_idx.py
-$PY scripts/gtl/download_rlvmr_index.py        # optional: RLVMR index ordering
+$PY scripts/gtl/download_models.py --root "$GTL_ROOT" --model all
 ```
 
-| Dataset | Splits |
-| --- | --- |
-| ALFWorld | `eval_in_distribution` / `eval_out_of_distribution` |
-| WebShop | `default` |
-| ScienceWorld | `seen` / `unseen` / `unseen_task` |
+That fetches the base Qwen2.5-Instruct checkpoints (1.5B / 3B / 7B / 14B).
+Trained teachers and students are withheld during review; train a teacher with
+step 1 below and measure its `p_T`, and the student runs need nothing else.
 
-## Checkpoints
-
-```bash
-./conda-envs/alfworld/bin/python scripts/gtl/download_models.py --root "$GTL_ROOT" --model all
-```
-
-That fetches the base models. Trained teachers and students are withheld during
-review; train a teacher with step 1 below and measure its `p_T`, and the student
-runs need nothing else.
+---
 
 ## Training
 
-Without `--execute` the CLI prints the resolved trainer command and stops.
+Without `--execute` the CLI prints the resolved trainer command and stops — use
+that to inspect a run before launching it.
 
-1. Teacher: GRPO, one per environment, merged to HF afterwards.
+**1. Teacher.** GRPO, one per environment.
 
 ```bash
 scripts/gtl/train_alfworld.sh --method grpo \
@@ -133,18 +147,16 @@ scripts/gtl/train_alfworld.sh --method grpo \
   --epochs 150 --wandb offline --execute
 ```
 
-2. `p_T`: the teacher's mean `episode/success_rate` over its own steps 146–150.
-   Measure it once per teacher and pass it to every student run that uses that
-   teacher; `--method global-2` refuses to start without it.
+**2. Measure `p_T`** — the teacher's mean `episode/success_rate` over its own
+steps 146–150. Measure it once per teacher and pass it to every student run that
+uses that teacher; `--method global-2` refuses to start without it.
 
 ```bash
-PY=./conda-envs/alfworld/bin/python
 $PY scripts/gtl/teacher_score.py "$WANDB_DIR"/offline-run-<...>   # exact
 $PY scripts/gtl/teacher_score.py "$GTL_LOG_ROOT"/<...>/run.log    # 3 decimals
 ```
 
-3. Student. `--allow-external-assets` is required when a model lives outside the
-   repository.
+**3. Student.**
 
 ```bash
 scripts/gtl/train_alfworld.sh --method global-2 \
@@ -152,30 +164,31 @@ scripts/gtl/train_alfworld.sh --method global-2 \
   --teacher /path/to/alfworld-teacher --teacher-score <p_T> \
   --seed 0 --gpus 8 --group-size 8 --train-size 16 --val-size 128 \
   --epochs 150 --wandb offline --allow-external-assets --execute
-
-# train_webshop.sh and train_sciworld.sh take the same flags
 ```
+
+`train_webshop.sh` and `train_sciworld.sh` take the same flags.
+`--allow-external-assets` is required when a model lives outside the repository.
 
 To switch baselines change `--method` and nothing else (drop `--teacher` for
 `grpo`). Extra Hydra overrides go after the CLI options, with `++` for keys the
 CLI already sets. The schedule is logged to `logs/_step_metrics/<run>.jsonl` as
 `gtl/q_applied`, `gtl/p_student` and `gtl/handed_off`.
 
+---
+
 ## Evaluation
 
-Evaluation takes merged HF checkpoints. FSDP shards live under `actor/`:
+Evaluation takes **merged HF checkpoints**. FSDP shards live under `actor/`:
 
 ```bash
-./conda-envs/alfworld/bin/python scripts/model_merger.py merge \
-  --backend fsdp \
-  --local_dir "<checkpoint>/global_step_<n>/actor" \
+$PY scripts/model_merger.py merge --backend fsdp \
+  --local_dir  "<checkpoint>/global_step_<n>/actor" \
   --target_dir "<checkpoint>/global_step_<n>/hf_merged"
 ```
 
-Then run `scripts/gtl/eval_alfworld.sh`, `eval_webshop.sh` or `eval_sciworld.sh`:
+Then run `eval_alfworld.sh`, `eval_webshop.sh` or `eval_sciworld.sh`:
 
 ```bash
-cd "$GTL_ROOT" && source scripts/gtl_env.sh
 CK=<merged-hf-checkpoint>
 
 scripts/gtl/eval_alfworld.sh --method global-2 \
@@ -185,18 +198,30 @@ scripts/gtl/eval_alfworld.sh --method global-2 \
   --gpus 8 --wandb offline --execute
 ```
 
-`--env-seeds` and `--rollout-seeds` take comma-separated lists and are run as a
-grid; the seeds and splits used in the paper are in its appendix.
+`eval_webshop.sh` and `eval_sciworld.sh` take the same flags. `--env-seeds` and
+`--rollout-seeds` take comma-separated lists and are run as a grid; the seeds and
+splits used in the paper are in its appendix.
 
-## Output layout
+ScienceWorld evaluation runs under RLVMR's protocol by default
+([`RLVMR_EVAL_COMPAT`](gtl_runner/cli.py)), which reads their variation index —
+run `download_rlvmr_index.py` first, as above.
+
+---
+
+## Outputs
 
 ```text
-${GTL_ROOT}/logs/<id>/{run.log,RUN_ARGV.txt}    trajectories/<id>/
-${GTL_ROOT}/evaluations/<id>/{env-<e>/rollout-<r>/<split>/,summary.json,per_cell.tsv}
+logs/<id>/{run.log,RUN_ARGV.txt}            trajectories/<id>/
+evaluations/<id>/{env-<e>/rollout-<r>/<split>/, summary.json, per_cell.tsv}
 ${GTL_CHECKPOINT_ROOT}/<id>/global_step_<n>/actor/
 
 <id> = <dataset>/<method>/<student>/teacher-<teacher>/<run-id>
 ```
+
+Everything but checkpoints stays under `$GTL_ROOT`, where it is small and
+greppable. Point `GTL_CHECKPOINT_ROOT` at a large filesystem for anything past 7B.
+
+---
 
 ## Citation
 
