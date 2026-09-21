@@ -147,31 +147,21 @@ Evaluation takes merged HF checkpoints. FSDP shards live under `actor/`:
   --target_dir "<checkpoint>/global_step_<n>/hf_merged"
 ```
 
-Then run the grid, substituting `<dataset>` with the script suffix below:
+Then run `scripts/gtl/eval_alfworld.sh`, `eval_webshop.sh` or `eval_sciworld.sh`:
 
 ```bash
 cd "$GTL_ROOT" && source scripts/gtl_env.sh
 CK=<merged-hf-checkpoint>
 
-scripts/gtl/eval_<dataset>.sh --method global-2 \
+scripts/gtl/eval_alfworld.sh --method global-2 \
   --student "$CK" --checkpoint "$CK" \
-  --env-seeds <E> --rollout-seeds <R> \
+  --env-seeds 0 --rollout-seeds 0,1,2 \
+  --splits eval_out_of_distribution,eval_in_distribution \
   --gpus 8 --wandb offline --execute
 ```
 
-| `<dataset>` | `--env-seeds` | `--rollout-seeds` | Also |
-| --- | --- | --- | --- |
-| `alfworld` | `0` | `0,1,2` | `--splits eval_out_of_distribution,eval_in_distribution` |
-| `webshop` | `0,1,2,3,4` | `0` | |
-| `sciworld` | `0` | `0,1,2` | |
-
-The grids differ because the axes measure different things: ALFWorld and
-ScienceWorld sweep the rollout seed with `env.seed` pinned, so their error bars
-are generation noise, while WebShop sweeps the env seed and gets task noise. The
-two are not comparable.
-
-Each cell writes its own manifest, log, trajectories and `metrics.json`; the CLI
-then writes `summary.json` and `per_cell.tsv`.
+`--env-seeds` and `--rollout-seeds` take comma-separated lists and are run as a
+grid; the seeds and splits used in the paper are in its appendix.
 
 ## Output layout
 
