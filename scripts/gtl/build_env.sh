@@ -111,6 +111,13 @@ if [[ "${install_profile}" == webshop ]]; then
   # These are why WebShop gets its own prefix rather than sharing the trainer one.
   PIP_CACHE_DIR="${ROOT}/cache/pip" "${prefix}/bin/python" -m pip install \
     -r "${ROOT}/agent_system/environments/env_package/webshop/webshop/requirements.txt"
+  # pyserini imports faiss at module level, and the vendored engine loads
+  # spaCy's en_core_web_sm on init. Neither is in the upstream requirements.txt
+  # (upstream's setup.sh conda-installs faiss and spacy-downloads the model),
+  # so both live here to keep the vendored file byte-identical.
+  PIP_CACHE_DIR="${ROOT}/cache/pip" "${prefix}/bin/python" -m pip install 'faiss-cpu==1.15.0'
+  PIP_CACHE_DIR="${ROOT}/cache/pip" "${prefix}/bin/python" -m pip install \
+    'en_core_web_sm@https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.7.1/en_core_web_sm-3.7.1-py3-none-any.whl'
 fi
 # flash-attn is not in the requirements file: it has no universal wheel, so its
 # setup.py resolves one at build time and needs torch already present. Installed

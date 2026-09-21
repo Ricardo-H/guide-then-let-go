@@ -43,7 +43,16 @@ case "${ENV_NAME}" in
       printf 'Missing WebShop Lucene index: %s/indexes_1k\n' "${WEBSHOP_SEARCH_ENGINE}" >&2
       exit 1
     }
-    "${GTL_WEBSHOP_ENV}/bin/python" -c 'from agent_system.environments.env_package.webshop import build_webshop_envs, webshop_projection; print("WebShop package OK")'
+    # Importing the package alone does not touch the vendored engine, which is
+    # where missing runtime deps actually bite (pyserini needs faiss; the
+    # engine loads spaCy's en_core_web_sm). The sys.path append mirrors what
+    # WebshopWorker.__init__ does at rollout time.
+    "${GTL_WEBSHOP_ENV}/bin/python" -c '
+import os, sys
+sys.path.append(os.path.join(os.environ["GTL_ROOT"], "agent_system", "environments", "env_package", "webshop", "webshop"))
+from web_agent_site.envs import WebAgentTextEnv
+from agent_system.environments.env_package.webshop import build_webshop_envs, webshop_projection
+print("WebShop package OK")'
     ;;
   sciworld)
     if [[ "${INSTALL}" == 1 ]]; then
