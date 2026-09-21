@@ -36,6 +36,21 @@ export ALFWORLD_DATA="${ALFWORLD_DATA:-${GTL_DATA_ROOT}/alfworld}"
 export WEBSHOP_DATA="${WEBSHOP_DATA:-${GTL_DATA_ROOT}/webshop}"
 export WEBSHOP_SEARCH_ENGINE="${WEBSHOP_SEARCH_ENGINE:-${WEBSHOP_DATA}/search_engine}"
 export JAVA_HOME="${JAVA_HOME:-${GTL_ROOT}/java/jdk/java-21-openjdk-amd64}"
+# Fall back to the first OpenJDK 21 installation the OS knows about when the
+# bundled JDK is absent (common on a fresh reviewer machine).
+if [[ ! -x "${JAVA_HOME}/bin/java" ]]; then
+  for _candidate in \
+      /usr/lib/jvm/java-21-openjdk-amd64 \
+      /usr/lib/jvm/java-21-openjdk \
+      /usr/lib/jvm/temurin-21 \
+      /usr/local/lib/jvm/java-21; do
+    if [[ -x "${_candidate}/bin/java" ]]; then
+      export JAVA_HOME="${_candidate}"
+      break
+    fi
+  done
+  unset _candidate
+fi
 export PATH="${JAVA_HOME}/bin:${PATH}"
 export _JAVA_OPTIONS="${_JAVA_OPTIONS:--XX:+UseSerialGC -Xss512k -Xmx1g}"
 export DATASETS_MAX_WORKERS="${DATASETS_MAX_WORKERS:-1}"

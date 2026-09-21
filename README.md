@@ -44,6 +44,20 @@ per-dataset parameters are in [gtl_runner/profiles.py](gtl_runner/profiles.py).
 Python 3.12, PyTorch 2.8.0 (cu128), vLLM 0.11.0, FlashAttention 2.8.3.post1,
 Ray 2.50.0, Transformers 4.57.3.
 
+`build_env.sh` creates the conda environments. It uses **micromamba** if
+available (fastest), and falls back to `mamba` or `conda` automatically. Any
+of the three works; install whichever you prefer:
+
+```bash
+# micromamba (recommended — fast, no base env needed)
+"${SHELL}" <(curl -L micro.mamba.pm/install.sh)   # then open a new shell
+
+# or: conda / mamba via Miniforge
+# https://github.com/conda-forge/miniforge
+```
+
+Then build the environments:
+
 ```bash
 export GTL_ROOT=/path/to/guide-then-let-go
 cd "$GTL_ROOT"
@@ -57,6 +71,19 @@ scripts/gtl/build_env.sh webshop   # WebShop needs its own: conflicting pins
 
 `scripts/gtl_env.sh` defines every path the code uses and is the reference for
 them; the train and eval launchers source it themselves.
+
+**ScienceWorld requires a JDK.** `gtl_env.sh` first looks for a bundled JDK at
+`$GTL_ROOT/java/jdk/java-21-openjdk-amd64`, then checks the standard system
+locations automatically. If Java is not found, install OpenJDK 21 before
+running the ScienceWorld setup step:
+
+```bash
+# Debian / Ubuntu
+sudo apt install openjdk-21-jdk
+
+# RHEL / CentOS / Fedora
+sudo dnf install java-21-openjdk-devel
+```
 
 ## Datasets
 

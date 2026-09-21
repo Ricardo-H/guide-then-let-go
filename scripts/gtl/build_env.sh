@@ -1,8 +1,52 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-MAMBA_ROOT_PREFIX="${MAMBA_ROOT_PREFIX:-${ROOT}/micromamba}"
-MICROMAMBA="${MICROMAMBA:-${MAMBA_ROOT_PREFIX}/bin/micromamba}"
+
+# ---------------------------------------------------------------------------
+# Conda / micromamba resolver: prefer micromamba (faster), fall back to conda.
+# Override either variable to point at a non-standard binary.
+# ---------------------------------------------------------------------------
+_find_conda_cmd() {
+  # 1. Caller-supplied micromamba
+  if [[ -n "${MICROMAMBA:-}" && -x "${MICROMAMBA}" ]]; then
+    echo micromamba; return
+  fi
+  # 2. Bundled micromamba under the checkout
+  local bundled="${ROOT}/micromamba/bin/micromamba"
+  if [[ -x "${bundled}" ]]; then
+    MICROMAMBA="${bundled}"; echo micromamba; return
+  fi
+  # 3. micromamba on PATH
+  if command -v micromamba >/dev/null 2>&1; then
+    MICROMAMBA=micromamba; echo micromamba; return
+  fi
+  # 4. Caller-supplied conda / mamba
+  if [[ -n "${CONDA_CMD:-}" && -x "$(command -v "${CONDA_CMD}" 2>/dev/null)" ]]; then
+    echo conda; return
+  fi
+  # 5. conda / mamba on PATH (prefer mamba)
+  if command -v mamba >/dev/null 2>&1; then
+    CONDA_CMD=mamba; echo conda; return
+  fi
+  if command -v conda >/dev/null 2>&1; then
+    CONDA_CMD=conda; echo conda; return
+  fi
+  printf 'No conda/mamba/micromamba found.  Install one, or set MICROMAMBA= or CONDA_CMD=.\n' >&2
+  exit 1
+}
+
+_CONDA_BACKEND="$(_find_conda_cmd)"
+
+_create_env() {
+  local prefix="$1" python_ver="$2"
+  if [[ "${_CONDA_BACKEND}" == micromamba ]]; then
+    MAMBA_ROOT_PREFIX="${ROOT}/micromamba" \
+      "${MICROMAMBA}" create -y -p "${prefix}" "python=${python_ver}" pip
+  else
+    "${CONDA_CMD}" create -y -p "${prefix}" "python=${python_ver}" pip
+  fi
+}
+
 ENV_NAME=${1:-}
 FORCE=${FORCE:-0}
 
@@ -37,14 +81,22 @@ if [[ "${FORCE}" == 1 && -e "${prefix}" ]]; then
   exit 1
 fi
 if [[ ! -x "${prefix}/bin/python" ]]; then
-  MAMBA_ROOT_PREFIX="${MAMBA_ROOT_PREFIX}" "${MICROMAMBA}" create -y -p "${prefix}" "python=${python_version}" pip
+  _create_env "${prefix}" "${python_version}"
 fi
 
-# Both profiles run the same trainer stack, so both need the cu128 torch wheel
-# ahead of the requirements file (which pins a bare torch==2.8.0).
+# ---------------------------------------------------------------------------
+# torch cu128: use the local wheel cache when present, fall back to the
+# PyTorch index.  --no-index fails when the cache is absent, so we probe first.
+# ---------------------------------------------------------------------------
 wheels="${ROOT}/cache/wheels/torch-cu128"
-PIP_CACHE_DIR="${ROOT}/cache/pip" "${prefix}/bin/python" -m pip install \
-  --no-index --find-links "${wheels}" 'torch==2.8.0+cu128'
+if compgen -G "${wheels}/torch-2.8.0+cu128-*.whl" >/dev/null 2>&1; then
+  PIP_CACHE_DIR="${ROOT}/cache/pip" "${prefix}/bin/python" -m pip install \
+    --no-index --find-links "${wheels}" 'torch==2.8.0+cu128'
+else
+  printf 'Local wheel cache not found; installing torch from the PyTorch cu128 index.\n'
+  PIP_CACHE_DIR="${ROOT}/cache/pip" "${prefix}/bin/python" -m pip install \
+    --index-url 'https://download.pytorch.org/whl/cu128' 'torch==2.8.0+cu128'
+fi
 PIP_CACHE_DIR="${ROOT}/cache/pip" "${prefix}/bin/python" -m pip install -r "${requirements}"
 if [[ "${install_profile}" == webshop ]]; then
   # The vendored WebShop pins (pyserini, gym 0.24, numpy 1.26, spacy 3.7, Flask).
