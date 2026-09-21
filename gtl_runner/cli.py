@@ -155,7 +155,7 @@ def _timestamp(value: datetime | None = None) -> str:
 
 def _default_run_id(command: str, seed: int, now: datetime | None = None) -> str:
     stamp = (now or _utc_now()).strftime("%Y%m%dT%H%M%SZ")
-    host = _slug(socket.gethostname()).split(".", 1)[0][:24] or "host"
+    host = "host"
     return f"{command}-{stamp}-s{seed}-{host}"
 
 
@@ -304,6 +304,11 @@ def _require_common(args: argparse.Namespace) -> None:
             raise ValueError(
                 f"--teacher-score must be in (0, 1], got {args.teacher_score}"
             )
+    if args.command == "eval" and args.val_size is not None:
+        raise ValueError(
+            "--val-size is ignored by eval; the evaluation batch size is set by the "
+            "dataset profile (--val-micro-batch-size to override for a specific run)"
+        )
     if args.resume and not args.run_id:
         raise ValueError("--resume requires the existing --run-id")
 
@@ -680,7 +685,7 @@ def _provenance() -> dict:
     return {
         "git_commit": git_commit,
         "git_branch": git_branch,
-        "hostname": socket.gethostname(),
+        "hostname": None,
         "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "gtl_root": str(GTL_ROOT),
         "checkpoint_root": str(CKPT_ROOT),

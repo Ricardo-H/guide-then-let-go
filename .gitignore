@@ -1,6 +1,10 @@
 # The checkout may double as the runtime root: these are created by training and
 # evaluation runs and must never be committed.
-/data/
+# /data/ is the runtime root for large downloaded assets.  The sub-directories
+# below are ignored; data/verl-agent/text/ is intentionally left unignored so
+# the two placeholder parquets (train.parquet / test.parquet) are tracked.
+/data/alfworld/
+/data/webshop/
 /models/
 /checkpoints/
 /conda-envs/
@@ -26,6 +30,8 @@ micromamba*.tar.bz2
 *.pt
 *.ckpt
 *.parquet
+!data/verl-agent/text/train.parquet
+!data/verl-agent/text/test.parquet
 *.log
 *.out
 *.tar.gz

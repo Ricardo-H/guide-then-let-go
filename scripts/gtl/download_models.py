@@ -13,6 +13,8 @@ from pathlib import Path
 MODEL_KEYS = {
     "qwen2.5-1.5b": "qwen2_5_1_5b_instruct",
     "qwen2.5-3b": "qwen2_5_3b_instruct",
+    "qwen2.5-7b": "qwen2_5_7b_instruct",
+    "qwen2.5-14b": "qwen2_5_14b_instruct",
 }
 
 

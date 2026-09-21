@@ -1,4 +1,4 @@
-# Qwen/veRL reference stack verified on H200 nodes.
+# Qwen/veRL reference stack.
 accelerate==1.14.0
 codetiming==1.4.0
 datasets==5.0.1

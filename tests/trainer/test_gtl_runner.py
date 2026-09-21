@@ -951,7 +951,7 @@ def test_resolved_config_and_provenance_are_written(monkeypatch):
     assert resolved["action_profile"] == list(ALF_ACTION_LIST)
     assert resolved["user_overrides"] == ["actor_rollout_ref.actor.kl_loss_coef=0.05"]
     prov = manifest["provenance"]
-    assert "hostname" in prov and "timestamp" in prov and "gtl_root" in prov
+    assert "hostname" in prov and prov["hostname"] is None and "timestamp" in prov and "gtl_root" in prov
 
 
 # ---------------------------------------------------------------------------
@@ -1024,9 +1024,9 @@ def test_resume_falls_back_to_pre_split_checkpoint_root(tmp_path, monkeypatch):
 def test_two_default_runs_do_not_collide(monkeypatch):
     monkeypatch.setenv("WANDB_API_KEY", "key")
     a = parse("train", "--dataset", "alfworld", "--method", "grpo", "--student", "student")
-    a.run_id = _default_run_id("train", 0, datetime(2026, 9, 8, 1, 0, 0, tzinfo=timezone.utc))
+    a.run_id = _default_run_id("train", 0, datetime(2000, 1, 1, 1, 0, 0, tzinfo=timezone.utc))
     b = parse("train", "--dataset", "alfworld", "--method", "grpo", "--student", "student")
-    b.run_id = _default_run_id("train", 0, datetime(2026, 9, 8, 2, 0, 0, tzinfo=timezone.utc))
+    b.run_id = _default_run_id("train", 0, datetime(2000, 1, 1, 2, 0, 0, tzinfo=timezone.utc))
     _, manifest_a = _build_command(a, 0)
     _, manifest_b = _build_command(b, 0)
     assert manifest_a["checkpoint_dir"] != manifest_b["checkpoint_dir"]
