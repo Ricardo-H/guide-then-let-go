@@ -718,6 +718,45 @@ def _is_merged_hf_checkpoint(path: Path) -> tuple[bool, str]:
     return True, ""
 
 
+def _require_episode_slots(args: argparse.Namespace, profile, data_root: Path) -> None:
+    """Check the placeholder parquets hold enough rows for the requested batch sizes.
+
+    The parquets carry no task content -- one row is one episode slot -- so their
+    row counts are what bound ``data.train_batch_size`` and ``data.val_batch_size``.
+    ``scripts/gtl/make_agent_data.py`` writes 16 train / 128 test rows by default,
+    which covers every profile's own sizes but not a larger ``--train-size``.
+
+    Worth catching here because neither failure mode names the parquet.  The train
+    dataloader uses ``drop_last=True``, so too few rows makes it empty and veRL
+    raises "Train dataloader is empty!" -- a minute of Ray startup later, with no
+    hint that the fix is ``--train-rows``.  The val dataloader uses
+    ``drop_last=False`` and simply yields a short batch, so an undersized parquet
+    silently evaluates fewer episodes than the run claims.
+
+    The message names the ``data.*`` override rather than the CLI flag that set
+    it: on the eval path ``--val-size`` is ignored (see ``_val_batch_size``), so
+    quoting it would send the reader after the wrong knob.
+    """
+    import pyarrow.parquet as pq
+
+    train_size = args.train_size if args.train_size is not None else profile.train_size
+    if args.command == "eval":
+        wanted = ((profile.val_file, _val_batch_size(args, profile), "val_batch_size", "--test-rows"),)
+    else:
+        val_size = args.val_size if args.val_size is not None else profile.val_size
+        wanted = (
+            (profile.train_file, train_size, "train_batch_size", "--train-rows"),
+            (profile.val_file, val_size, "val_batch_size", "--test-rows"),
+        )
+    for name, needed, key, rows_flag in wanted:
+        rows = pq.read_metadata(data_root / name).num_rows
+        if rows < needed:
+            raise ValueError(
+                f"{data_root / name} has {rows} episode slots but data.{key}={needed}; "
+                f"regenerate with python scripts/gtl/make_agent_data.py {rows_flag} {needed} --force"
+            )
+
+
 def _preflight(args: argparse.Namespace, method, profile) -> None:
     """Strict preflight filesystem checks before launching a process."""
     from gtl_runner.assets import external_assets_allowed, inside, require_asset
@@ -751,8 +790,12 @@ def _preflight(args: argparse.Namespace, method, profile) -> None:
     for name in (profile.train_file, profile.val_file):
         path = data_root / name
         if not path.is_file():
-            raise ValueError(f"data file missing: {path}")
+            raise ValueError(
+                f"data file missing: {path}; write the placeholder parquets with "
+                "python scripts/gtl/make_agent_data.py"
+            )
         require_asset(path, GTL_ROOT, f"{args.dataset} data", allow_external=allow_external)
+    _require_episode_slots(args, profile, data_root)
     if args.dataset == "sciworld":
         try:
             from agent_system.environments.env_package.sciworld import build_sciworld_envs, sciworld_projection  # noqa: F401

@@ -119,6 +119,17 @@ here can fetch for you.
 > redistributed here (upstream license is NOASSERTION), so fetch it once:
 > `$PY scripts/gtl/download_rlvmr_index.py`. Training does not need it.
 
+The trainer also expects a train/test parquet pair under `data/verl-agent/text/`.
+The environments generate every prompt at rollout time, so these carry no task
+content — one row is one episode slot, and the row counts bound `--train-size`
+and `--val-size`. Write them once:
+
+```bash
+$PY scripts/gtl/make_agent_data.py          # 16 train / 128 test rows: covers every command below
+```
+
+Pass `--train-rows N` if you raise `--train-size` above 16.
+
 ---
 
 ## Models

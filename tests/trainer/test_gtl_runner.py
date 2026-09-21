@@ -22,6 +22,7 @@ from gtl_runner.cli import (
     _is_merged_hf_checkpoint,
     _paths,
     _preflight,
+    _require_episode_slots,
     _prepare,
     _require_common,
     _resolve_run_id,
@@ -797,11 +798,19 @@ def test_is_merged_hf_checkpoint_rejects_config_without_weights(tmp_path):
     assert "no model weights" in msg
 
 
-def _seed_data_root(tmp_path):
+def _seed_data_root(tmp_path, train_rows=16, test_rows=128):
+    """Write placeholder parquets the way scripts/gtl/make_agent_data.py does.
+
+    Real files rather than empty ones: preflight reads their row counts, since a
+    row is an episode slot and the counts bound train/val batch size.
+    """
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
     data_root = tmp_path / "data" / "verl-agent" / "text"
     data_root.mkdir(parents=True)
-    (data_root / "train.parquet").write_text("")
-    (data_root / "test.parquet").write_text("")
+    for name, rows in (("train.parquet", train_rows), ("test.parquet", test_rows)):
+        pq.write_table(pa.table({"data_source": pa.array(["text"] * rows, pa.string())}), data_root / name)
     return data_root
 
 
@@ -848,6 +857,68 @@ def test_preflight_raises_on_missing_data(tmp_path, monkeypatch):
                  "--checkpoint", str(ckpt))
     with pytest.raises(ValueError, match="data file missing"):
         _preflight(args, get_method("grpo"), get_profile("alfworld"))
+
+
+def test_preflight_raises_when_train_size_exceeds_episode_slots(tmp_path, monkeypatch):
+    """--train-size above the parquet's row count empties veRL's train dataloader.
+
+    It uses drop_last=True, so the failure is an opaque "Train dataloader is
+    empty!" a minute into Ray startup.  Preflight should name the parquet instead.
+    """
+    monkeypatch.setattr("gtl_runner.cli.GTL_ROOT", tmp_path)
+    _seed_data_root(tmp_path, train_rows=16)
+    student = tmp_path / "student"
+    student.mkdir()
+    args = parse("train", "--dataset", "alfworld", "--method", "grpo",
+                 "--student", str(student), "--train-size", "32")
+    with pytest.raises(ValueError, match=r"16 episode slots but data\.train_batch_size=32"):
+        _preflight(args, get_method("grpo"), get_profile("alfworld"))
+
+
+def test_preflight_raises_when_eval_batch_exceeds_episode_slots(tmp_path, monkeypatch):
+    """The val dataloader uses drop_last=False, so a short parquet silently
+    evaluates fewer episodes than the run claims rather than failing.
+
+    Two ways the eval batch can outgrow the parquet: an explicit
+    --val-micro-batch-size, and a profile whose protocol is one 128-episode pass
+    (ScienceWorld).  --val-size is not one of them; the eval path ignores it.
+    """
+    monkeypatch.setattr("gtl_runner.cli.GTL_ROOT", tmp_path)
+    _seed_data_root(tmp_path, test_rows=64)
+    ckpt = tmp_path / "ckpt"
+    ckpt.mkdir()
+    (ckpt / "config.json").write_text("{}")
+    (ckpt / "model.safetensors").write_text("")
+    data_root = tmp_path / "data" / "verl-agent" / "text"
+
+    args = parse("eval", "--dataset", "alfworld", "--method", "grpo", "--student", "s",
+                 "--checkpoint", str(ckpt), "--val-micro-batch-size", "128")
+    with pytest.raises(ValueError, match=r"64 episode slots but data\.val_batch_size=128"):
+        _require_episode_slots(args, get_profile("alfworld"), data_root)
+
+    args = parse("eval", "--dataset", "sciworld", "--method", "grpo", "--student", "s",
+                 "--checkpoint", str(ckpt))
+    assert get_profile("sciworld").eval_val_batch_size == 128
+    with pytest.raises(ValueError, match=r"64 episode slots but data\.val_batch_size=128"):
+        _require_episode_slots(args, get_profile("sciworld"), data_root)
+
+    # --val-size is ignored on the eval path, so it cannot outgrow the parquet.
+    args = parse("eval", "--dataset", "alfworld", "--method", "grpo", "--student", "s",
+                 "--checkpoint", str(ckpt), "--val-size", "128")
+    _require_episode_slots(args, get_profile("alfworld"), data_root)
+
+
+def test_preflight_accepts_default_episode_slots(tmp_path, monkeypatch):
+    """make_agent_data.py's defaults must cover every profile's own sizes."""
+    monkeypatch.setattr("gtl_runner.cli.GTL_ROOT", tmp_path)
+    _seed_data_root(tmp_path)
+    student = tmp_path / "student"
+    student.mkdir()
+    for dataset in ("alfworld", "webshop", "sciworld"):
+        profile = get_profile(dataset)
+        assert profile.train_size <= 16 and profile.val_size <= 128, dataset
+        args = parse("train", "--dataset", dataset, "--method", "grpo", "--student", str(student))
+        _require_episode_slots(args, profile, tmp_path / "data" / "verl-agent" / "text")
 
 
 def test_require_asset_rejects_external_symlink(tmp_path):
