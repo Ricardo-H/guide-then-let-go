@@ -74,8 +74,8 @@ BASE_OVERRIDES: tuple[str, ...] = (
     # Group mean/std are taken over EVERY flattened row, so no row is normalized
     # against statistics it is not part of.  With ``false`` the population is
     # de-duplicated to one row per (uid, traj_uid) while normalization still runs
-    # over all rows (core_algos.py), so a later-turn row outside the population
-    # divides by a group std of ~0 and the advantage explodes to +-1e5.
+    # over all rows (core_algos.py), leaving later-turn rows outside the
+    # population they are normalized against.
     "algorithm.compute_mean_std_cross_steps=true",
     "data.filter_overlong_prompts=true",
     "data.truncation=left",
@@ -110,9 +110,7 @@ BASE_OVERRIDES: tuple[str, ...] = (
 #: ScienceWorld eval protocol. RLVMR ships no eval entry point: its published
 #: ScienceWorld numbers are the ``val/success_rate`` readings of its own training
 #: run, and reproducing one item for item needs their variation-index ordering and
-#: their per-worker draw (see ``sciworld/envs.py``, ``rlvmr_variation_draw``). This
-#: is the default because comparison with their Table 1 is the only reason
-#: ScienceWorld is in this project.
+#: their per-worker draw (see ``sciworld/envs.py``, ``rlvmr_variation_draw``).
 RLVMR_EVAL_COMPAT = True
 #: Which of their validation passes to reproduce. They re-draw the eval set every
 #: pass (their pass 1 and pass 31 overlap by 8/128), so the pass number is part of
@@ -467,17 +465,14 @@ def _build_command(
         f"+trainer.trajectory_context.split={split or 'train'}",
         f"+trainer.evaluation_output_dir={output_dir}",
     ))
-    # Dataset legacy 8-GPU overrides (applied for train and eval).
+    # Dataset 8-GPU overrides (applied for train and eval).
     cmd.extend(profile.train_overrides)
     if args.dataset == "sciworld":
-        # ScienceWorld enforces its own step budget inside the JVM.  It must stay
-        # STRICTLY ABOVE env.max_steps: the rollout loop does the truncation, and
-        # if the JVM truncated instead it would fire 'done', which -- because
-        # success is RLVMR's 'done and score > 0' -- would count every timed-out
-        # episode holding partial credit as a win.  RLVMR leaves this at the
-        # ScienceWorld default of 100 with max_steps=30; we match that.  Derived
-        # here rather than hard-coded in train_overrides so it tracks the profile,
-        # and appended before user overrides so theirs still wins.
+        # ScienceWorld enforces its own step budget inside the JVM.  It stays
+        # STRICTLY ABOVE env.max_steps so the rollout loop, not the JVM, does the
+        # truncation.  RLVMR leaves this at the ScienceWorld default of 100 with
+        # max_steps=30.  Derived here rather than hard-coded in train_overrides so
+        # it tracks the profile, and appended before user overrides so theirs wins.
         cmd.append(f"env.sciworld.env_step_limit={profile.env_step_limit}")
     # Method identity (advantage schedule + explicit KL) is training-only; eval
     # (val_only) is method-agnostic: it generates and scores without an actor
@@ -485,12 +480,11 @@ def _build_command(
     if args.command == "train":
         cmd.extend(method.overrides)
         cmd.extend(method.kl_overrides)
-        # teacher_score is a MEASUREMENT of the teacher you are distilling from,
-        # not a method constant: it sets the zero point of the gate
-        # q_t = max(1 - p_S,t / p_T, 0).  Under-setting it extinguishes the gate
-        # early and silently cuts the KD dose.  Appended with "+" like the rest
-        # of the gtl.* keys, so _promote_append_overrides still lets a user
-        # "+"/"++" override win.
+        # teacher_score is a property of the teacher being distilled from, not a
+        # method constant: it sets the zero point of the gate
+        # q_t = max(1 - p_S,t / p_T, 0).  Appended with "+" like the rest of the
+        # gtl.* keys, so _promote_append_overrides still lets a user "+"/"++"
+        # override win.
         if _gates_on_teacher_score(method):
             explicit = [
                 o for o in args.override
@@ -515,19 +509,16 @@ def _build_command(
         if split_override is not None:
             cmd.append(split_override)
         if args.dataset == "sciworld":
-            # ScienceWorld exists here to be compared against RLVMR's Table 1, so the
-            # managed eval defaults to their protocol: their index ordering (ours is
-            # set-equal but not order-equal, and the draw is by position) and their
-            # per-worker draw, reproducing the exact 128 variations their step-150
-            # validation pass scored.  Without this the two numbers score almost
-            # disjoint samples of the same pool -- measured 9/128 overlap -- so a
-            # side-by-side reading of them is not a comparison.
+            # The managed eval defaults to RLVMR's protocol: their index ordering
+            # (ours is set-equal but not order-equal, and the draw is by position)
+            # and their per-worker draw, reproducing the exact 128 variations their
+            # step-150 validation pass scored.
             #
-            # Emitted here, in the eval-only block, so training keeps our ordering and
-            # our per-group draw: p_T is measured against those, and their per-worker
-            # draw has no group semantics.  Both keys are declared in ppo_trainer.yaml,
-            # hence bare rather than "+" prefixed, and appended before user overrides
-            # so --override still wins (e.g. to sweep rlvmr_val_pass over 1..31).
+            # Emitted here, in the eval-only block, so training keeps our ordering
+            # and our per-group draw; their per-worker draw has no group semantics.
+            # Both keys are declared in ppo_trainer.yaml, hence bare rather than "+"
+            # prefixed, and appended before user overrides so --override still wins
+            # (e.g. to sweep rlvmr_val_pass over 1..31).
             cmd.extend((
                 f"env.sciworld.rlvmr_eval_compat={str(RLVMR_EVAL_COMPAT).lower()}",
                 f"env.sciworld.rlvmr_val_pass={RLVMR_VAL_PASS}",
@@ -1007,8 +998,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "train":
         # Stated on its own line because the only other record of it is
         # trainer.default_local_dir, buried inside a ~4 KB argv dump.  A launcher
-        # that forgets to source scripts/gtl_env.sh silently gets the GTL_ROOT
-        # default, and the difference is a 2.5 TB write to the wrong filesystem.
+        # that forgets to source scripts/gtl_env.sh gets the GTL_ROOT default.
         print(f"[paths] checkpoint root: {CKPT_ROOT}", file=sys.stderr)
     for env_seed, rollout_seed, split in grid:
         cmd, manifest = _build_command(args, env_seed, rollout_seed, split)

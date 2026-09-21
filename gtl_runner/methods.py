@@ -12,10 +12,9 @@ divergence-to-teacher lives in the advantage (``grpo_opd``, ``sod``, ``atod``) o
 in a dedicated reverse-KL loss (``global-2``), never as a KL-to-reference penalty.
 
 The three baselines are distinct algorithms, not three settings of one -- they
-differ in *how the teacher weight is set*, which is the axis the paper compares:
-``grpo_opd`` holds it fixed, ``sod`` adapts it per turn to measured
-student/teacher disagreement, ``atod`` anneals it on a fixed step schedule, and
-``global-2`` gates it on the measured outcome gap.
+differ in *how the teacher weight is set*: ``grpo_opd`` holds it fixed, ``sod``
+adapts it per turn to measured student/teacher disagreement, ``atod`` anneals it
+on a fixed step schedule, and ``global-2`` gates it on the measured outcome gap.
 
 ``algorithm.use_kl_in_reward`` is shared (``false`` everywhere) and stays a CLI
 base override.  ``algorithm.gtl.teacher_score`` is likewise NOT declared here: it
@@ -58,27 +57,25 @@ METHODS = {
         "verl.trainer.main_ppo", needs_teacher=False, trainable=False,
         kl_overrides=NO_ACTOR_KL,
     ),
-    # grpo: the paper's baseline and the teacher-training method.  The actor KL
-    # penalty to the frozen reference is its identity (GRPO_KL); plainly GRPO,
-    # not Dr.GRPO.
+    # grpo: the no-teacher baseline, and the method teachers are trained with.
+    # The actor KL penalty to the frozen reference is its identity (GRPO_KL);
+    # plainly GRPO, not Dr.GRPO.
     #
     # No ``zero_variance_advantage``: that switch zeroes the advantage of any
-    # group whose reward std < 1e-4, which patched a symptom of
-    # ``compute_mean_std_cross_steps=false`` -- a later-turn row normalized
-    # against a group population it was excluded from divides by a std of ~0 and
-    # explodes to +-1e5.  ``BASE_OVERRIDES`` now sets cross-steps ``true``, which
-    # makes every normalized row part of its group's statistics and removes the
-    # blowup structurally, so the guard has nothing left to guard.  Keeping it
-    # would only make this method differ from plain GRPO on degenerate groups.
+    # group whose reward std < 1e-4.  ``BASE_OVERRIDES`` sets
+    # ``compute_mean_std_cross_steps=true``, which makes every normalized row part
+    # of its own group's statistics, so the guard has nothing left to guard and
+    # keeping it would only make this method differ from plain GRPO on degenerate
+    # groups.
     "grpo": Method(
         "verl.trainer.main_ppo", needs_teacher=False, kl_overrides=GRPO_KL,
     ),
     # ---- BASELINES --------------------------------------------------------
     # grpo_opd: fixed-weight advantage-space GRPO + OPD.  The teacher term
     # enters the advantage at a constant coefficient (opd_coef=1.0) for the
-    # entire run -- no schedule, no gate.  This is the "pure OPD" row in the
-    # paper's main tables.  Named ``grpo_opd`` rather than ``sod_grpo_opd``: it
-    # is the uniform (non-adaptive) counterpart to ``sod``, not a SOD variant.
+    # entire run -- no schedule, no gate.  Named ``grpo_opd`` rather than
+    # ``sod_grpo_opd``: it is the uniform (non-adaptive) counterpart to ``sod``,
+    # not a SOD variant.
     "grpo_opd": Method(
         "verl.trainer.main_sod",
         needs_teacher=True,

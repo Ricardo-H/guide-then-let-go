@@ -66,9 +66,7 @@ OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'variations_i
 RLVMR_REF_DIR = os.path.join(OUT_DIR, 'rlvmr_reference')
 
 # ``use-thermometer`` is absent from all three of RLVMR's index files, so it is
-# excluded here too: keeping it would add 270 train / 135 dev / 135 test pairs and
-# make our task set a superset of every published number we want to compare with.
-# RLVMR does not say why it drops this one task.
+# excluded here too.  RLVMR does not say why it drops this one task.
 EXCLUDED_TASKS = ('use-thermometer',)
 
 # L2 holds out whole tasks rather than variations.  These two lists are RLVMR's
@@ -192,13 +190,10 @@ def check_against_rlvmr(index):
     orderings differ by design: we derive ours from the jar (reproducible from the
     pinned wheel) while theirs is a checked-in blob.
 
-    Ordering is reported rather than ignored because it is NOT cosmetic.
+    Ordering is reported rather than ignored because it is not cosmetic:
     ``SciWorldEnvs.reset`` draws by *position* into this list, so the same seed over
-    two orderings selects two almost disjoint subsamples -- 7/128 overlap on L0
-    test.  That is why a Table 1 comparison has to read the reference ordering (see
-    ``load_variations_idx(..., ordering='rlvmr')``), and it cost real confusion
-    once: a set-only check made this invisible while two "identical" protocols were
-    scoring different exams.
+    two orderings selects different subsamples.  A Table 1 comparison therefore has
+    to read the reference ordering (see ``load_variations_idx(..., ordering='rlvmr')``).
     """
     failed = False
     for level in LEVELS:

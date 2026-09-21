@@ -350,17 +350,15 @@ def compute_credibility_shape_vector(
 
     Two scale families, selected by `scale_mode`:
 
-    (A) ABSOLUTE decay (legacy):
+    (A) ABSOLUTE decay:
         m_{i,t} = [exp(-A_i) if use_outcome_factor] * exp(-D_{i,<t} / scale)
       - scale_mode="tau":      scale = tau (fixed hyperparameter);
       - scale_mode="adaptive": scale = d-bar = batch mean of per-turn divergence.
-        DEGENERATE — since D_{i,<t} = sum_{s<t} d_s ~= (t-1)*d-bar, the scale
-        cancels and m_{i,t} ~= exp(-(t-1)): a fixed 1/e per-turn decay that is
-        independent of the data, puts ~63% of the KD weight on turn 1, and gives
-        long (failing) trajectories ~3.8x less total weight than short (successful)
-        ones. Kept only to reproduce the null result; do NOT use for new runs.
+        Degenerate: since D_{i,<t} = sum_{s<t} d_s ~= (t-1)*d-bar, the scale
+        cancels and m_{i,t} ~= exp(-(t-1)), a fixed 1/e per-turn decay that is
+        independent of the data.
 
-    (B) RELATIVE-PROGRESS decay (`scale_mode="progress"`), the fix:
+    (B) RELATIVE-PROGRESS decay (`scale_mode="progress"`):
         m_{i,t} = exp(-shape_c * D_{i,<t} / D_{i,total})
       The divergence budget is normalized BY THE TRAJECTORY'S OWN TOTAL, so the
       exponent ranges over [0, shape_c] regardless of trajectory length or the
@@ -370,10 +368,9 @@ def compute_credibility_shape_vector(
       immediately are down-weighted from the start.
 
     `normalize_within_traj=True` rescales each trajectory's m to mean 1 over its
-    own turns. This makes the shape a pure REDISTRIBUTION of that trajectory's KD
+    own turns, making the shape a pure REDISTRIBUTION of that trajectory's KD
     dose rather than a discount of it: total dose is conserved, only its
-    within-trajectory allocation changes. That is what makes the turn-shuffled
-    control a clean causal test (same dose, permuted shape).
+    within-trajectory allocation changes.
 
     Returns:
         m_per_turn: (bsz,) raw m per row (caller multiplies by response_mask).
@@ -583,23 +580,16 @@ def compute_capability_gate_vector(
     per-row gate vector instead of the broadcast (bsz, seq_len) mask. Rows with
     no response tokens get gate 0.0 (they contribute nothing once masked).
 
-    `residualize_turn=True` fixes a LENGTH CONFOUND in the raw estimator. The raw
-    trajectory score KL_i = sum(diff)/sum(tok) is a token-weighted mean over the
-    whole trajectory, and per-turn divergence rises sharply with turn index
-    (spearman(turn_index, KL) = +0.41 on the turn-level audit). Failing ALFWorld
-    trajectories are ~3.4x longer than succeeding ones (50.0 vs 14.6 turns), so
-    KL_i tracks length more than teacher informativeness
-    (spearman(traj_len, KL_i) = +0.73) and `capability` measures "failures are
-    long", not "the teacher has more to say where the student fails". Its sign is
-    then at the mercy of the batch's length mix — in the live runs it came out
-    NEGATIVE, shutting the gate (gate_mean ~= 0.003) and switching the teacher off.
+    `residualize_turn=True` removes a length confound in the raw estimator. The
+    raw trajectory score KL_i = sum(diff)/sum(tok) is a token-weighted mean over
+    the whole trajectory, and per-turn divergence rises with turn index; since
+    failing trajectories are longer than succeeding ones, KL_i tracks length as
+    well as teacher informativeness, and the sign of `capability` then depends on
+    the batch's length mix.
 
     With residualization, each turn's divergence is centered on the batch mean for
     its turn-index bucket (width `turn_bucket`) before averaging within the
-    trajectory, so the length-driven component cancels. On that same audit this
-    takes the raw +0.46 down to a stable +0.11 (positive in every bucket and in
-    100% of resampled 128-trajectory batches), i.e. the premise is real but ~4x
-    weaker than the raw estimator advertises.
+    trajectory, so the length-driven component cancels.
 
     Returns:
         g_vec: (bsz,) per-row gate in [0, 1].

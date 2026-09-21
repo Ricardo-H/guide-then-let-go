@@ -43,11 +43,9 @@ class GTLSchedule:
 
     Two smoothers for the student's current capability p_S are supported.
 
-    ``window == 0`` (legacy, kept so every previously-registered gtl_* method and
-    every checkpointed ``gtl_state.json`` still resumes bit-identically):
-    ``p_S <- ema_beta*p_S + (1-ema_beta)*R_S``.
+    ``window == 0``: the EMA ``p_S <- ema_beta*p_S + (1-ema_beta)*R_S``.
 
-    ``window == k > 0`` (the MAIN method, ``ours``): the trailing uniform mean
+    ``window == k > 0``: the trailing uniform mean
 
         p_{S,t}^{(k)} = (1/k) * sum_{i=t-k}^{t-1} R_{S,i}
 
@@ -57,12 +55,10 @@ class GTLSchedule:
     spans exactly steps t-k..t-1 -- the one-step lag is structural, not a
     convention: step t's own outcome can never determine step t's own weight.
 
-    Why a uniform window rather than the EMA, given the EMA already exists: the
-    window feeds an IRREVERSIBLE decision (``handoff``), and an irreversible
-    decision needs a low-variance trigger statistic.  At ema_beta=0.5 the EMA's
-    effective memory is ~2 steps; per-step ``episode/success_rate`` swings by
-    >0.1 between adjacent steps on ALFWorld, so an EMA-driven latch would fire on
-    a single lucky batch.
+    The window feeds an irreversible decision (``handoff``), so it uses the
+    uniform mean rather than the EMA: at ema_beta=0.5 the EMA's effective memory
+    is ~2 steps, which is short relative to the step-to-step variance of
+    ``episode/success_rate``.
 
     ``handoff=True`` adds the latch: the first time ``p_S >= p_T`` (after at
     least ``window`` observations, and for ``handoff_patience`` consecutive
@@ -229,19 +225,15 @@ def gated_soft_weights(
         there, with NO time schedule, so the local component keeps owning WHICH
         group while the global gate keeps owning WHEN.
 
-      "teacher_adv_soft" -- σ((p_T - pass_rate_g)/T), the smooth counterpart.
-        Insurance against ``teacher_adv`` zeroing every group too early (the
-        failure that killed ``relu(δ_g)``); decays toward 0 instead of clamping.
+      "teacher_adv_soft" -- sigma((p_T - pass_rate_g)/T), the smooth counterpart
+        of ``teacher_adv``: decays toward 0 instead of clamping to it.
 
-      "local_flat" -- the DOSE-MATCHED CONTROL for ``legacy``.  Identical
+      "local_flat" -- the dose-matched control for ``legacy``.  Identical
         formula, but ``1-pass_rate_g`` is replaced by its batch mean
         ``mean_g(1-pass_rate_g)``, so every group in a step gets the same weight.
         Per-step total dose equals ``legacy``'s exactly (the formula is linear in
         ``score`` and the mean is preserved when groups are equal-sized), while
-        all between-group variation is removed.  ``global_only -> local_flat``
-        therefore isolates the DOSE effect of the local term and
-        ``local_flat -> legacy`` isolates its SELECTIVITY effect; without this
-        arm the two are confounded and the ablation cannot attribute the gain.
+        all between-group variation is removed.
 
     Returns ``group_score`` = the local factor actually used, so callers can log
     how much of the batch the local term has switched off.
@@ -361,18 +353,15 @@ def modulated_row_weights(
 
     Reuses the GTL global time-gate q(t). Two composition modes:
 
-      keep_pass_rate=False (legacy):  row_w = q_applied * g_i * s_{i,t}
+      keep_pass_rate=False:  row_w = q_applied * g_i * s_{i,t}
         Replaces the GTL group weight (1-pass_rate_g) outright. Since g and s are
-        [0,1] discounts this can only REMOVE dose, and in the live runs it removed
-        essentially all of it (weight/final_mean ~= 0.0009) -> the method
-        degenerated to plain GRPO with the teacher's compute wasted.
+        [0,1] discounts, this can only remove dose.
 
-      keep_pass_rate=True (fix):      row_w = lambda_g * g_i * s_{i,t}
-        where lambda_g = q[a+(1-a)(1-pass_rate_g)] is the UNMODIFIED
-        gtl_gated_soft weight. M2/M3 become modulators ON TOP of the validated
-        baseline rather than replacements for it, so the worst case is the
-        baseline, not GRPO. With shape_normalize the shape is a pure
-        redistribution and the total dose is exactly the baseline's.
+      keep_pass_rate=True:   row_w = lambda_g * g_i * s_{i,t}
+        where lambda_g = q[a+(1-a)(1-pass_rate_g)] is the unmodified
+        gtl_gated_soft weight, so M2/M3 modulate it rather than replace it. With
+        shape_normalize the shape is a pure redistribution and the total dose is
+        exactly gtl_gated_soft's.
 
     Modulators:
       - g_i (M2): teacher-credibility gate in [0, 1] from the success/failure

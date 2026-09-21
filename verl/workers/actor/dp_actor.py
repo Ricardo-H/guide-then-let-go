@@ -401,10 +401,9 @@ class DataParallelPPOActor(BasePPOActor):
                     loss_agg_mode = self.config.loss_agg_mode
 
                     # all return: (bsz, response_length)
-                    # [patch 0914] force entropy computation for monitoring regardless of
-                    # entropy_coeff: grpo sets entropy_coeff=0 so calculate_entropy was False
-                    # and mean policy entropy was never logged. Compute it always; it only
-                    # feeds the loss when entropy_coeff != 0 (guard below unchanged).
+                    # Always compute entropy so it can be logged even when
+                    # entropy_coeff == 0 (as GRPO sets it).  It only feeds the loss
+                    # when entropy_coeff != 0; see the guard below.
                     calculate_entropy = True
                     entropy, log_prob = self._forward_micro_batch(micro_batch=data, temperature=temperature, calculate_entropy=calculate_entropy)
                     
@@ -474,7 +473,7 @@ class DataParallelPPOActor(BasePPOActor):
                         "actor/ppo_kl": ppo_kl.detach().item(),
                         "actor/pg_clipfrac_lower": pg_clipfrac_lower.detach().item(),
                     }
-                    # [patch 0914] log mean policy entropy for analysis (always computed now).
+                    # Mean policy entropy, always available (see above).
                     if entropy is not None:
                         # mean entropy over valid response tokens only
                         ent_masked = entropy * response_mask

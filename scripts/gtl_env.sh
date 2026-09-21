@@ -18,10 +18,9 @@ export GTL_WEBSHOP_ENV="${GTL_WEBSHOP_ENV:-${WEBSHOP_ENV}}"
 export GTL_DATA_ROOT="${GTL_DATA_ROOT:-${GTL_ROOT}/data}"
 export GTL_MODEL_ROOT="${GTL_MODEL_ROOT:-${GTL_ROOT}/models}"
 export GTL_STUDENT_MODEL="${GTL_STUDENT_MODEL:-${GTL_MODEL_ROOT}/qwen2.5-1.5b-instruct}"
-# Checkpoints dwarf every other output: a single 14B run at save_freq=10 is ~2.5 TB,
-# while its logs and trajectories together stay under a gigabyte. Point
-# GTL_CHECKPOINT_ROOT at a large filesystem before launching anything past 7B --
-# the default below keeps them inside the checkout, which is fine for small runs
+# Checkpoints dwarf every other output. Point GTL_CHECKPOINT_ROOT at a large
+# filesystem for anything past 7B -- the default below keeps them inside the
+# checkout, which is fine for small runs
 # only. Logs/trajectories/evaluations stay under GTL_ROOT: they are small and
 # greppable from the checkout. gtl_runner falls back to ${GTL_ROOT}/checkpoints
 # when --resume finds nothing under the configured root.
@@ -41,15 +40,10 @@ export PATH="${JAVA_HOME}/bin:${PATH}"
 export _JAVA_OPTIONS="${_JAVA_OPTIONS:--XX:+UseSerialGC -Xss512k -Xmx1g}"
 export DATASETS_MAX_WORKERS="${DATASETS_MAX_WORKERS:-1}"
 # Triton must use the ptxas it ships with, not the system CUDA toolkit's.
-#
-# Our torch is 2.8.0+cu128 and triton 3.4.0 bundles a matching ptxas 12.8, but this
-# container image exports TRITON_*_PATH pointing at /usr/local/cuda, whose toolkit is
-# CUDA 13.3. triton's ptx_get_version() only knows majors 10/11/12, so it raises
-#   RuntimeError: Triton only support CUDA 10.0 or higher, but got CUDA version: 13.3
-# the first time vLLM inductor-compiles a kernel -- i.e. at the first
-# generate_sequences, after the env workers are already up, which makes it look like
-# an environment bug. Unsetting these restores triton's bundled 12.8 toolchain.
-# Remove once torch/triton are rebuilt against CUDA 13.
+# torch 2.8.0+cu128 / triton 3.4.0 bundle a matching ptxas 12.8; triton's
+# ptx_get_version() only knows CUDA majors 10/11/12, so a host toolkit at 13.x
+# raises at the first inductor-compiled kernel. Unsetting these restores the
+# bundled toolchain. Drop once torch/triton are built against CUDA 13.
 unset TRITON_PTXAS_PATH TRITON_CUOBJDUMP_PATH TRITON_NVDISASM_PATH
 unset TRITON_CUDACRT_PATH TRITON_CUDART_PATH TRITON_CUPTI_INCLUDE_PATH TRITON_CUPTI_LIB_PATH
 # WebShop starts multiple in-process JVMs; retain enough process slots when allowed.
@@ -79,12 +73,10 @@ mkdir -p \
     "${PIP_CACHE_DIR}" \
     "${TORCH_EXTENSIONS_DIR}"
 
-# Every launcher execs an interpreter out of one of the prefixes above. If that
-# prefix was never built, `exec` fails with a bare "No such file or directory"
-# naming a path the reader has no reason to recognise -- and the most common way
-# to get there is to build the trainer env and miss that WebShop needs a second,
-# separate one. Defined as a function rather than a check at source time because
-# this file is also sourced interactively and must never exit the user's shell.
+# Every launcher execs an interpreter out of one of the prefixes above; if that
+# prefix was never built, `exec` fails with a bare "No such file or directory".
+# Defined as a function rather than a check at source time because this file is
+# also sourced interactively and must never exit the user's shell.
 gtl_require_env() {
     local prefix="$1" build_arg="$2"
     test -x "${prefix}/bin/python" || {

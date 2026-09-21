@@ -78,10 +78,9 @@ def load_variations_idx(generalization_level: int, split: str, ordering: str = '
 
     The two are **set-equal but not order-equal** (``test_index_sets_match_but_order_differs``
     pins this).  Because :meth:`SciWorldEnvs.reset` draws by *position* into the
-    list, the same seed over the two orderings selects two almost disjoint
-    subsamples -- measured at 7/128 overlap on L0 test.  So an eval that wants to
-    be item-for-item comparable to RLVMR's Table 1 must read *their* ordering,
-    while training must keep reading ours or every measured ``p_T`` is invalidated.
+    list, the same seed over the two orderings selects different subsamples, so an
+    eval that is item-for-item comparable to RLVMR's Table 1 must read *their*
+    ordering while training keeps reading ours.
     """
     if ordering not in ('jar', 'rlvmr'):
         raise ValueError(f"ordering must be 'jar' or 'rlvmr', got {ordering!r}")
@@ -121,18 +120,17 @@ def rlvmr_variation_draw(seed: int, num_processes: int, pool: list, val_pass: in
         elif cmd == 'reset':
             task_id, task_variation = random.choice(variations_idx)   # once per reset
 
-    Three consequences we have to reproduce rather than improve on:
+    Three consequences this reproduces rather than improves on:
 
     * the draw is **per worker**, not per group, and therefore **with replacement**
-      across workers -- their 128-episode validation batch holds ~122 distinct
-      variations, not 128;
+      across workers, so a 128-episode validation batch holds fewer than 128
+      distinct variations;
     * the streams are independent, so worker ``i``'s draw depends only on ``seed + i``
       and on how many resets have happened;
     * every validation pass advances all streams, so pass ``p`` scores a *different*
-      sample than pass ``p-1`` (measured overlap between their pass 1 and pass 31:
-      8/128).  ``val_pass`` therefore has to name which pass we are reproducing --
-      for a 150-step run with ``test_freq=5`` and ``val_before_train=True``, step 150
-      is pass 31.
+      sample than pass ``p-1``.  ``val_pass`` therefore names which pass is being
+      reproduced -- for a 150-step run with ``test_freq=5`` and
+      ``val_before_train=True``, step 150 is pass 31.
 
     This reconstruction assumes nothing else in their worker consumes the ``random``
     module between draws.  That holds in their code: ``ScienceWorldEnv`` is constructed
@@ -166,8 +164,7 @@ class SciWorldWorker:
 
     Each instance owns a JVM subprocess (py4j gateway), so exactly one actor is
     created per parallel environment.  The JVM is reused across episodes: only
-    ``load()`` is repeated, which measures at 0.02-0.11s versus 0.6s for a JVM
-    boot, so re-loading is much cheaper than recreating the actor.
+    ``load()`` is repeated, which is much cheaper than recreating the actor.
     """
 
     def __init__(self, seed, env_kwargs):
@@ -223,32 +220,20 @@ class SciWorldWorker:
         # ``if score < 0: isCompleted = True``).  Only the first is a real ending, and
         # the raw flag is computed and then thrown away, so we ask the gateway again.
         #
-        # The step-limit termination is NOT excluded by pinning env_step_limit above
-        # env.max_steps, because one rollout turn can consume many simulator ticks:
+        # Pinning env_step_limit above env.max_steps does not exclude the step-limit
+        # termination, because one rollout turn can consume many simulator ticks:
         # ``wait`` advances 10 at once, so 30 turns can burn 300 ticks against a limit
-        # of 100.  Left in, it hands the policy a reward-hacking route -- spam ``wait``
-        # until the JVM truncates, and whatever partial credit has accumulated turns
-        # into ``done and score > 0``.  It is not hypothetical: the first 150-step 1.5B
-        # GRPO teacher found it at ~step 119 and went from 4% to 98% "success" with ZERO
-        # episodes reaching score >= 100, 125 of its last 127 successful trajectories
-        # ending in ``wait``, and 56% of their actions being ``wait``.
+        # of 100.  Tracked separately so it is never counted as a completion.
         truncated_by_simulator = int(info.get('moves', 0)) > self.env_step_limit
         info['simulator_truncated'] = bool(truncated_by_simulator)
         info['simulator_completed'] = bool(raw_completed)
 
-        # The reward gate: the trajectory must have ACTUALLY solved the task.  All three
-        # clauses are deliberate and, in a healthy run, redundant with each other --
-        # ``isCompleted()`` alone already means "every ordered subgoal satisfied, in
-        # order" and already forces score == 100.  They are kept as a conjunction so
-        # that any disagreement between the flag, the score and the tick budget resolves
-        # to *no* reward: we would rather drop a genuine win than pay for a fake one.
-        # The last clause also refuses the corner where the goal is completed on the very
-        # step that overruns the tick budget; that is a real completion, but it is
-        # unreachable by farming ``wait`` and losing it costs us nothing.
-        #
-        # This is a deliberate divergence from RLVMR, which gates on
-        # ``done and score > 0`` (kept below as a reference metric).  The two agree
-        # except on the truncation path.
+        # The reward gate.  ``isCompleted()`` alone already means "every ordered
+        # subgoal satisfied, in order" and already forces score == 100; the three
+        # clauses are kept as a conjunction so any disagreement between the flag, the
+        # score and the tick budget resolves to *no* reward.  A deliberate divergence
+        # from RLVMR, which gates on ``done and score > 0`` (kept below as a reference
+        # metric); the two agree except on the truncation path.
         info['won'] = bool(
             raw_completed
             and score >= STRICT_SUCCESS_SCORE
@@ -262,16 +247,14 @@ class SciWorldWorker:
         # Goal.scala clamp identity no longer holds in the installed wheel.
         info['strict_won'] = bool(score >= STRICT_SUCCESS_SCORE)
 
-        # Reference-only: RLVMR's literal definition, so our numbers stay comparable to
-        # its Table 1 and so the truncation exploit remains legible if it ever recurs (a
-        # policy farming it drives this up while ``won`` stays flat).  Never rewarded.
+        # Reference-only: RLVMR's literal definition, so our numbers stay comparable
+        # to its Table 1.  Never rewarded.
         info['rlvmr_won'] = bool(done and score > 0)
 
         # Mean-score metric in ScienceWorld's own 0-100 currency, normalised to
         # 0-1. ScienceWorld drops the score to -100 on a task-failing action, so
         # we carry the last non-negative score forward -- the convention SwiftSage
-        # states ("used their last non-negative scores for evaluation"). Without
-        # it the mean lands around -50 and is comparable to no published number.
+        # states ("used their last non-negative scores for evaluation").
         if score >= 0:
             self.last_nonneg_score = score
         info['task_score'] = self.last_nonneg_score / 100.0
@@ -444,16 +427,14 @@ class SciWorldEnvs(gym.Env):
     def reset(self):
         if self.rlvmr_sampling:
             # Reproduce the exact (task, variation) list RLVMR's Nth validation pass
-            # scores, so our number is item-for-item comparable to their Table 1
-            # rather than a different subsample of the same pool.  Fixed for the
-            # lifetime of this env: a managed eval is one validation pass, and
-            # advancing the streams here would score a pass they never reported.
+            # scores.  Fixed for the lifetime of this env: a managed eval is one
+            # validation pass, and advancing the streams here would score a pass
+            # they never reported.
             #
             # One reset per validation pass therefore has to hold, which means the
-            # whole eval set must arrive as a single batch.  Refuse a second reset
-            # instead of quietly scoring the same variations twice, which is what a
-            # microbatched val_batch_size would do (4 x 32 over a 128-row file would
-            # report a 4x-duplicated 128 as if it were 128 independent episodes).
+            # whole eval set must arrive as a single batch.  A second reset is
+            # refused rather than scoring the same variations twice, which is what a
+            # microbatched val_batch_size would do.
             self._rlvmr_resets = getattr(self, '_rlvmr_resets', 0) + 1
             if self._rlvmr_resets > 1:
                 raise RuntimeError(

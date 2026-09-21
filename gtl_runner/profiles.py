@@ -6,12 +6,11 @@ outside the CLI so they can be unit-tested and referenced without constructing a
 command.  The CLI imports :data:`DATASET_PROFILES`, :data:`ACTION_PROFILES` and
 :data:`EVAL_GRIDS` instead of hard-coding dataset behaviour.
 
-The training overrides embedded in each :class:`DatasetProfile` reproduce the
-legacy 8-GPU formal-run configuration (the per-GPU and method-identity values
-used by the paper's 8-GPU single-node runs).  Scaling the node count does
-not change them: per-GPU micro-batch sizes, tensor-parallel size, GPU memory
-utilisation and the KL schedule are GPU-count independent.  Only the total train
-batch size scales with the node width and is left to the CLI caller.
+The training overrides embedded in each :class:`DatasetProfile` are the 8-GPU
+single-node configuration.  Scaling the node count does not change them: per-GPU
+micro-batch sizes, tensor-parallel size, GPU memory utilisation and the KL
+schedule are GPU-count independent.  Only the total train batch size scales with
+the node width and is left to the CLI caller.
 """
 
 from __future__ import annotations
@@ -56,11 +55,11 @@ class DatasetProfile:
     project: str
     eval_splits: tuple[str, ...]
     eval_grid: EvalGrid
-    # Legacy 8-GPU Hydra overrides applied for training.  These are GPU-count
+    # 8-GPU Hydra overrides applied for training.  These are GPU-count
     # independent (per-GPU micro-batches, tensor-parallel size, GPU memory
     # utilisation, ref offload, gamma, eval split, env flags, KL-invariant infra
-    # flags).  Universal legacy values shared by every dataset (truncation,
-    # history_length) live in the CLI base overrides, not here.
+    # flags).  Values shared by every dataset (truncation, history_length) live in
+    # the CLI base overrides, not here.
     train_overrides: tuple[str, ...] = ()
     # Validation is chunked into microbatches of this size so partial failures
     # preserve earlier microbatch results (see ``emit eval microbatches``).
@@ -94,11 +93,8 @@ class DatasetProfile:
         """Evaluation runs log to their own project, ``<project>_eval``.
 
         An eval sweep expands to ``env_seeds x rollout_seeds x splits`` processes
-        that each log a single step, so pointing them at the training project
-        buries the curves under dozens of one-point runs: in an unsplit project the
-        one-point eval runs outnumbered the training runs they were meant to
-        annotate.  Keeping the two apart is what makes the training project
-        readable.
+        that each log a single step, so keeping them out of the training project
+        keeps the training curves readable.
         """
         return f"{self.project}_eval"
 
@@ -149,16 +145,14 @@ ACTION_PROFILES: dict[str, tuple[str, ...]] = {
 }
 
 
-# Legacy 8-GPU ALFWorld training overrides (stable resolved values, GRPO).
-# max_response_length stays at the CLI base default (512); ALFWorld formal run
-# did not override it.  ppo_mini_batch_size=256 is valid with train_batch_size=16
-# because the multi-turn rollout flattens each of the 16 x group_size(8)=128
-# trajectories across turns (rollout_loop.gather_rollout_data emits one row per
-# turn), so the actor sees far more than 256 rows per step; verl's
+# 8-GPU ALFWorld training overrides (GRPO).
+# max_response_length stays at the CLI base default (512).
+# ppo_mini_batch_size=256 is valid with train_batch_size=16 because the
+# multi-turn rollout flattens each of the 16 x group_size(8)=128 trajectories
+# across turns (rollout_loop.gather_rollout_data emits one row per turn), so the
+# actor sees far more than 256 rows per step; verl's
 # ``train_batch_size >= ppo_mini_batch_size`` guard is intentionally commented out
-# (ray_trainer.py), and the legacy grpo_opsd/gigpo ALFWorld scripts used exactly
-# train=16 + mini=256 together.  gamma=0.95 and eval_dataset=OOD are the resolved
-# GRPO formal-run values.
+# (ray_trainer.py).
 ALF_TRAIN_OVERRIDES: tuple[str, ...] = (
     "actor_rollout_ref.actor.ppo_mini_batch_size=256",
     "actor_rollout_ref.actor.ppo_micro_batch_size_per_gpu=32",
@@ -169,29 +163,21 @@ ALF_TRAIN_OVERRIDES: tuple[str, ...] = (
     "actor_rollout_ref.rollout.gpu_memory_utilization=0.6",
     "actor_rollout_ref.rollout.enforce_eager=false",
     "actor_rollout_ref.rollout.free_cache_engine=false",
-    # Off: one FSDP->vLLM weight sync per environment turn rather than one per
-    # rollout phase.  Weights do not change within a rollout phase, so this is
-    # redundant work on its face -- but it is NOT established to be merely a
-    # speed knob.  The per-turn path re-enters the sharding manager, which
+    # Off: one FSDP->vLLM weight sync per rollout phase rather than one per
+    # environment turn.  The per-turn path re-enters the sharding manager, which
     # re-seeds the engine's CUDA RNG from the per-dp-rank generator every time
-    # (fsdp_vllm.py:213), so the sampling stream differs between the two
-    # settings.  The WebShop 1.5B runs that differ ONLY in this flag and
-    # ``multi_turn.enable`` scored 0.619 and 0.495 at the same seed and batch;
-    # since ``multi_turn.enable`` is inert on this stack, this flag is the only
-    # remaining mechanical difference.  Treat it as part of the protocol.
+    # (fsdp_vllm.py:213), so the two settings do not produce the same sampling
+    # stream.  Part of the protocol, not a speed knob.
     "actor_rollout_ref.rollout.reuse_weights_across_turns=false",
     "algorithm.gamma=0.95",
     "env.alfworld.eval_dataset=eval_out_of_distribution",
 )
 
-# Legacy 8-GPU WebShop training overrides (stable resolved values, GRPO).
+# 8-GPU WebShop training overrides (GRPO).
 # max_response_length=1024 is driven by ``DatasetProfile.max_response_length``
 # (the CLI sets ``data.max_response_length`` from it), so it is not repeated
 # here.  ppo_mini_batch_size=64 is valid with train_batch_size=16 for the same
-# multi-turn-flattening reason as ALFWorld (128 trajectories x turns >> 64); the
-# legacy grpo_opsd/gigpo WebShop scripts used exactly train=16 + mini=64.
-# TP=2 / gpu_memory_utilization=0.45 / micro=4 / logprob=8 / use_small /
-# human_goals are the resolved WebShop formal-run values.
+# multi-turn-flattening reason as ALFWorld (128 trajectories x turns >> 64).
 WEB_TRAIN_OVERRIDES: tuple[str, ...] = (
     "actor_rollout_ref.actor.ppo_mini_batch_size=64",
     "actor_rollout_ref.actor.ppo_micro_batch_size_per_gpu=4",
@@ -208,28 +194,23 @@ WEB_TRAIN_OVERRIDES: tuple[str, ...] = (
     "env.webshop.human_goals=false",
 )
 
-# ScienceWorld profile from RLVMR's examples/grpo_trainer/run_sciworld.sh, which is
-# the reference configuration for this environment (OPID ships a modified fork of it;
-# where the two disagree we follow RLVMR, since that is what the published numbers
-# were produced with).  Cite the *grpo_trainer* script specifically: RLVMR ships three
-# ScienceWorld launchers and they disagree on the step budget -- grpo_trainer and
-# gigpo_trainer are total_epochs=150, while rlvmr_trainer (their own method) is 100.
-# Our baselines are GRPO/GiGPO, so 150 is the matching budget.  The batch/micro-batch
-# and vLLM values coincide with ALFWorld's; the ScienceWorld-specific entries are the
-# CPU budget, the simplifications preset, and the invalid-action penalty.
+# ScienceWorld profile from RLVMR's examples/grpo_trainer/run_sciworld.sh.  Cite the
+# *grpo_trainer* script specifically: RLVMR ships three ScienceWorld launchers and they
+# disagree on the step budget -- grpo_trainer and gigpo_trainer are total_epochs=150,
+# while rlvmr_trainer (their own method) is 100.  Our baselines are GRPO/GiGPO, so 150
+# is the matching budget.  The batch/micro-batch and vLLM values coincide with
+# ALFWorld's; the ScienceWorld-specific entries are the CPU budget, the simplifications
+# preset, and the invalid-action penalty.
 #
 # ``algorithm.gamma`` is deliberately absent: the RLVMR script does not set it,
-# so it stays at the config default rather than inheriting ALFWorld's resolved 0.95.
+# so it stays at the config default rather than inheriting ALFWorld's 0.95.
 # ``env.sciworld.env_step_limit`` is also absent here -- the CLI emits it from
 # ``profile.env_step_limit`` (see ``_build_command``), which is pinned ABOVE
 # ``max_steps`` on purpose.
 SCIWORLD_TRAIN_OVERRIDES: tuple[str, ...] = (
     "actor_rollout_ref.actor.ppo_mini_batch_size=256",
-    # RLVMR's micro-batch and KV-cache fraction. These are throughput knobs, not
-    # training math (256/8 = 32 per GPU either way, so the gradient is identical), and
-    # we originally carried ALFWorld's 32 / 0.6. A per-step probe found the two
-    # indistinguishable, so we take RLVMR's values and leave no row of the reference
-    # configuration unmatched.
+    # RLVMR's micro-batch and KV-cache fraction.  Throughput knobs, not training
+    # math: 256/8 = 32 per GPU either way, so the gradient is identical.
     "actor_rollout_ref.actor.ppo_micro_batch_size_per_gpu=16",
     "actor_rollout_ref.rollout.log_prob_micro_batch_size_per_gpu=16",
     "actor_rollout_ref.ref.log_prob_micro_batch_size_per_gpu=16",
@@ -253,32 +234,9 @@ SCIWORLD_TRAIN_OVERRIDES: tuple[str, ...] = (
     # Comparability switch: scores under different presets are not comparable, so
     # this is pinned rather than left to the config default.
     "env.sciworld.simplifications_preset=easy",
-    # OFF for ScienceWorld, and this is a REWARD difference, not a knob. The CLI base
-    # override turns it on because RLVMR's own run_alfworld.sh does
-    # (use_invalid_action_penalty=True) -- but its run_sciworld.sh explicitly sets
-    # False. The asymmetry is theirs and it is principled: ALFWorld has a closed
-    # 14-verb vocabulary, so an unparseable action really is a format error worth
-    # penalising, whereas ScienceWorld takes free-form natural-language commands and
-    # already reports unrecognised ones through the observation text. Charging -0.1 per
-    # unrecognised command there taxes ordinary exploration, and because success is
-    # rare early on it also manufactures near-zero-variance GRPO groups whose residual
-    # penalty divides by std -> the advantage blows up to ~-1e5 (see
-    # compute_grpo_outcome_advantage in verl/trainer/ppo/core_algos.py; measured on the
-    # penalty-on run, critic/advantages/min hit -1e5 on 50 of its first 85 steps).
-    #
-    # The justification is provenance FIRST, but no longer provenance only. A matched
-    # ablation is running on the corrected reward (identical to the registered
-    # teacher in every override except this one), and through step
-    # 108 the penalty-on arm is clearly worse: val success flat at 0.023-0.031 and
-    # task_score flat at 0.055-0.082, against 0.016 -> 0.102 and 0.073 -> 0.215 for
-    # penalty-off over the same steps; both arms dipped to 0 around step 60-70 and only
-    # penalty-off recovered. That matches the near-zero-variance mechanism above. It is
-    # NOT yet a conclusion -- no ScienceWorld run may be judged before step ~130, because
-    # the earlier "penalty-on learns fine" reading was taken inside the reward-hacking
-    # window of a run whose apparent takeoff (4% -> 98% after step 119) was the policy
-    # discovering the simulator-truncation exploit, not learning (see
-    # env_package/sciworld/envs.py and tests/trainer/test_sciworld_success.py). Revisit
-    # once both arms reach 150.
+    # OFF for ScienceWorld: RLVMR's run_sciworld.sh sets it False, while its
+    # run_alfworld.sh sets it True.  This is a reward difference, so it is pinned
+    # per dataset rather than left to the CLI base override.
     "actor_rollout_ref.actor.use_invalid_action_penalty=false",
 )
 
@@ -322,19 +280,11 @@ DATASET_PROFILES: dict[str, DatasetProfile] = {
         max_steps=30,
         # RLVMR leaves the JVM's own budget at ScienceWorld's default of 100, i.e.
         # deliberately ABOVE max_steps, so 'done' means genuine termination
-        # (task complete, or a negative score) and never mere truncation. Success
-        # is 'done and score > 0', so lowering this to max_steps would count every
-        # timed-out episode holding partial credit as a win.
+        # (task complete, or a negative score) and never mere truncation.
         env_step_limit=100,
-        # RLVMR's values. 4096/512 (inherited from the ALFWorld/WebShop profiles)
-        # looked safe on the stage-1 smoke, which ran max_steps=10 and peaked at
-        # prompt 978 / response 294. At the real max_steps=30 the response cap DOES
-        # bind: the bs16/bs32 probes logged response_length/max exactly 512.0 with
-        # clip_ratio 0.001-0.003 on most steps. A clipped response is a truncated
-        # action, which then draws the invalid-action penalty, so this is a reward
-        # difference from RLVMR and not merely a padding one. The prompt cap never
-        # bound (max 1207 of 4096) but is raised too, so every length in the
-        # comparison table reads "same" rather than "different but argued harmless".
+        # RLVMR's values.  At max_steps=30 the 512 response cap inherited from the
+        # ALFWorld/WebShop profiles binds, and a clipped response is a truncated
+        # action, so this is a reward difference and not merely a padding one.
         max_prompt_length=6000,
         max_response_length=1024,
         project="gtl_sciworld",
@@ -355,13 +305,9 @@ DATASET_PROFILES: dict[str, DatasetProfile] = {
         #
         # ``unseen_task`` is deliberately NOT a default: the label selects the
         # training partition too, so a task-level generalisation number is only
-        # meaningful for a checkpoint trained on unseen_task's own 19 tasks.  Our
-        # teachers train on all 29, i.e. they have seen the ten "held-out" tasks,
-        # so evaluating them on that split measures held-out *variations* of seen
-        # tasks and would read high while looking like an L2 number.  RLVMR trains
-        # one run per level for exactly this reason (their script pins
-        # generalization_level and names the experiment after it).  Request it
-        # explicitly with --splits unseen_task, paired with a 19-task run.
+        # meaningful for a checkpoint trained on unseen_task's own 19 tasks.
+        # Request it explicitly with --splits unseen_task, paired with a 19-task
+        # run.
         eval_grid=EvalGrid(
             env_seeds=(0,),
             rollout_seeds=(0, 1, 2),
@@ -379,9 +325,7 @@ DATASET_PROFILES: dict[str, DatasetProfile] = {
         eval_val_batch_size=128,
         # RLVMR's SciWorldEnvironmentManager calls build_text_obs without passing
         # history_length, so it uses that method's default of 2 -- the same value
-        # our ALFWorld and WebShop profiles use. (OPID's fork of run_sciworld.sh
-        # raised it to 5; that is OPID's change, not RLVMR's, so following it would
-        # break comparability with RLVMR's Table 1 for no stated reason.)
+        # our ALFWorld and WebShop profiles use.
         history_length=2,
     ),
 }

@@ -5,20 +5,17 @@ Implements the improved atod advantage:
   A_final = [soft_w(k,s) × kl_coef(s) × (log_teacher - log_student) × TIP(k)
              + rl_coef(s) × GRPO_normed_reward] × response_mask
 
-Key improvement over TCOD original: soft curriculum only modulates the OPD term,
-not the RL term, because RL reward comes from the environment (always reliable),
-while OPD signal degrades when student diverges from teacher in later turns.
+The soft curriculum modulates the OPD term only, not the RL term: RL reward comes
+from the environment, while the OPD signal degrades when the student diverges from
+the teacher in later turns.
 
 Components:
 1. TIP (Turn Importance Profiling): per-turn weight from Soft-OR(divergence, entropy)
 2. Soft Curriculum: sigmoid-based f2b weight that softly downweights far turns for OPD
 3. GRPO RL signal: K-rollout group-normalized environment reward
 4. Linear coefficient annealing (optional): linearly decay kl_coef from kl_init to
-   kl_min and grow rl_coef from rl_init to rl_max over the first T training steps.
-   The intuition is that early in training the student is far from the teacher and
-   benefits from a strong distillation signal to quickly approach teacher-level
-   performance, while later in training the GRPO/RL signal should dominate so the
-   student can break through the teacher upper bound.
+   kl_min and grow rl_coef from rl_init to rl_max over the first T training steps,
+   so the distillation term dominates early and the RL term dominates later.
 """
 
 import torch
@@ -316,7 +313,7 @@ def compute_token_tip_weights(
     tip_smoothing: float = 0.0,
     entropy_clip_quantile: float = 0.98,
 ) -> tuple[torch.Tensor, dict]:
-    """Token-level TIP weights (B1: isolates granularity vs. compute_tip_weights).
+    """Token-level TIP weights: the per-token counterpart of `compute_tip_weights`.
 
     Uses the SAME single-sample log-prob proxies as the turn-level version, so the
     only thing that changes vs. `compute_tip_weights` is the granularity at which

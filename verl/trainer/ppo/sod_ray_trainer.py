@@ -179,8 +179,7 @@ class SODRayTrainer(RayPPOTrainer):
         # constrains vLLM sampling -- the teacher forward runs through the
         # FSDP + flash-attention path and bypasses it entirely.  An ID at or
         # above the teacher vocab size then indexes past its embedding table,
-        # which surfaces as a CUDA device-side assert: the driver wedges and
-        # ``ray.get()`` hangs looking alive rather than raising.
+        # which surfaces as a CUDA device-side assert rather than a Python error.
         #
         # So clamp out-of-range IDs to 0 (pad) for the teacher forward only.
         # The student keeps training on the original ``input_ids`` -- they are
@@ -243,13 +242,12 @@ class SODRayTrainer(RayPPOTrainer):
         if not changed:
             return batch
 
-        # Mutate in place rather than cloning.  An earlier version built a copy
-        # with copy.copy + TensorDict.clone(), but clone() inherits the locked
-        # state of the original, so writing teacher_log_probs back onto the batch
-        # after the teacher forward raised "Cannot modify locked TensorDict".
-        # Instead: unlock in place -> swap in clamped IDs -> teacher forward ->
-        # restore the original IDs -> restore the lock state.  The student always
-        # sees the original IDs; only the teacher forward sees clamped ones.
+        # Mutate in place rather than cloning: TensorDict.clone() inherits the
+        # locked state of the original, so writing teacher_log_probs back onto a
+        # cloned batch raises "Cannot modify locked TensorDict".  Unlock in place
+        # -> swap in clamped IDs -> teacher forward -> restore the original IDs ->
+        # restore the lock state.  The student always sees the original IDs; only
+        # the teacher forward sees clamped ones.
         was_locked = bool(getattr(batch.batch, "is_locked", False))
         if was_locked:
             batch.batch.unlock_()
@@ -377,10 +375,9 @@ class SODRayTrainer(RayPPOTrainer):
                     # Once the outcome-gap handoff has fired, the teacher is gone
                     # for good (lambda_t == 0 for the rest of training), so the
                     # forward is SKIPPED rather than computed-and-multiplied-by-0.
-                    # This is where the cost claim of the method is actually paid
-                    # out; ``timing_s/teacher_forward`` drops to ~0 from that step
-                    # on and is the measurement.  The stand-in tensor is the
-                    # student's own old_log_probs (delta == 0, zero divergence),
+                    # ``timing_s/teacher_forward`` drops to ~0 from that step on.
+                    # The stand-in tensor is the student's own old_log_probs
+                    # (delta == 0, zero divergence),
                     # so any downstream diagnostic that reads teacher_log_probs
                     # stays well-defined instead of seeing garbage.
                     teacher_handed_off = (
@@ -469,9 +466,9 @@ class SODRayTrainer(RayPPOTrainer):
 
                         if self.gtl_enabled:
                             terminal_score = batch.batch["token_level_scores"].detach().sum(-1)
-                            # freeze_q pins the global gate open so a local-component
-                            # ablation measures the local term alone (the schedule is
-                            # still advanced elsewhere, it just does not modulate here).
+                            # freeze_q pins the global gate open so the local term
+                            # acts alone; the schedule is still advanced elsewhere,
+                            # it just does not modulate here.
                             q_applied = (
                                 self.gtl_lambda_max
                                 if self.gtl_freeze_q
@@ -657,12 +654,11 @@ class SODRayTrainer(RayPPOTrainer):
                     metrics["gtl/teacher_score"] = self.gtl_schedule.teacher_score
                     if self.gtl_schedule.handoff_step is not None:
                         metrics["gtl/handoff_step"] = float(self.gtl_schedule.handoff_step)
-                    # The latch is a permanent decision: ``handed_off`` and the
-                    # trailing window both go into gtl_state.json on the normal save
-                    # cadence, so a resume from step N restores the controller exactly
-                    # as it stood at step N (a resume can never un-latch a checkpoint
-                    # taken after the handoff).  gtl_handoff.json is a separate durable
-                    # record of WHEN the teacher was dropped, for the cost accounting.
+                    # ``handed_off`` and the trailing window both go into
+                    # gtl_state.json on the normal save cadence, so a resume from
+                    # step N restores the controller as it stood at step N.
+                    # gtl_handoff.json separately records when the teacher was
+                    # dropped.
                     just_handed_off = record["handed_off"] and self.gtl_schedule.handoff_step == self.global_steps
                     if self.config.trainer.save_freq > 0 and (
                         is_last_step or self.global_steps % self.config.trainer.save_freq == 0
@@ -675,9 +671,8 @@ class SODRayTrainer(RayPPOTrainer):
                         )
 
                 logger.log(data=metrics, step=self.global_steps)
-                # Also dump key step metrics to a local JSONL file so they are
-                # readable mid-run for offline wandb runs that don't stream to
-                # cloud. Stdout may be buffered/buried by tqdm, so write to disk.
+                # Also dump key step metrics to a local JSONL file: offline wandb
+                # runs do not stream, and stdout may be buffered behind tqdm.
                 try:
                     import json as _json
                     import os as _os

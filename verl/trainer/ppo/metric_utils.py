@@ -226,11 +226,10 @@ def compute_data_metrics(batch: DataProto, use_critic: bool = True) -> Dict[str,
         **({f"episode/{k}": v[0].item() for k, v in batch.non_tensor_batch.items() if "success_rate" in k}),
     }
 
-    # [patch 0914] horizon-hit ratio: fraction of trajectories that reach the
-    # longest length in the batch (== env max_steps when any trajectory hits the
-    # horizon). Dynamic upper bound = batch max, so it adapts to any max_steps
-    # (alfworld 50, webshop 15, sciworld 30) without hardcoding. Also add p95 length
-    # to surface the long-tail that mean/max hide.
+    # Horizon-hit ratio: fraction of trajectories that reach the longest length in
+    # the batch (== env max_steps when any trajectory hits the horizon). The upper
+    # bound is the batch max, so it adapts to any max_steps without hardcoding.
+    # p95 length is reported alongside to surface the long tail.
     import numpy as _np
     _ep_lens = batch.non_tensor_batch["episode_lengths"][unique_idx]
     _ep_lens = _np.asarray(_ep_lens).reshape(-1)

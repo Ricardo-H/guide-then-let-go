@@ -160,7 +160,7 @@ class ATODTaskRunner:
         print(f"[ATOD] Soft Curriculum: enable={atod_cfg.get('enable_soft_curriculum', True)}, "
               f"ckpt_steps={atod_cfg.get('curriculum_checkpoint_steps', 6.0)}, "
               f"softness={atod_cfg.get('curriculum_softness', 1.0)}")
-        print(f"[ATOD] NOTE: Soft curriculum only modulates OPD term (improved version)")
+        print("[ATOD] NOTE: Soft curriculum only modulates the OPD term")
         if atod_cfg.get("enable_coef_anneal", False):
             print(f"[ATOD] Coef Anneal: ENABLED, "
                   f"kl: {atod_cfg.get('kl_coef', 1.0)} -> {atod_cfg.get('kl_coef_min', 0.1)}, "

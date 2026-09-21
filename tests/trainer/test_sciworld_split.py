@@ -16,9 +16,8 @@
 
 These tests read only JSON, so they need neither a JVM nor the scienceworld
 wheel.  The expensive jar-derived check is
-``gen_variations_idx.py --check --against-rlvmr``; this file keeps the paper's
-claim ("our ScienceWorld split is RLVMR's") from silently rotting when the index
-is regenerated on a machine where nobody runs that.
+``gen_variations_idx.py --check --against-rlvmr``; this file keeps the claim
+"our ScienceWorld split is RLVMR's" checkable without it.
 """
 
 import json
@@ -99,17 +98,16 @@ def test_split_pair_counts(level):
 def test_index_sets_match_but_order_differs(level):
     """Pin the ordering divergence, because sampling reads this list by POSITION.
 
-    ``test_split_matches_rlvmr_reference`` above only claims set equality, which is
-    the right claim for "our split is theirs" -- but it made a second, unstated
-    difference invisible for a long time: our jar-derived ordering is not theirs, and
-    ``SciWorldEnvs.reset`` draws ``variations_idx[i]``, so one seed over the two
-    orderings evaluates two almost disjoint subsamples (7/128 overlap on L0 test).
-    That is why ``load_variations_idx`` has an ``ordering`` argument at all.
+    ``test_split_matches_rlvmr_reference`` above claims set equality, which is the
+    right claim for "our split is theirs".  Our jar-derived ordering is not theirs,
+    though, and ``SciWorldEnvs.reset`` draws ``variations_idx[i]``, so one seed over
+    the two orderings evaluates different subsamples -- which is why
+    ``load_variations_idx`` has an ``ordering`` argument at all.
 
-    Asserting order INequality looks odd, but the alternative is worse: if someone
-    regenerates the index into their order, RLVMR-protocol eval silently becomes a
-    no-op while every training-side ``p_T`` shifts under it. Then this test should
-    fail and be deleted deliberately, not pass by accident.
+    Asserting order INequality looks odd, but if someone regenerates the index into
+    their order, RLVMR-protocol eval silently becomes a no-op while every
+    training-side ``p_T`` shifts under it.  Then this test should fail and be
+    deleted deliberately, not pass by accident.
     """
     ours = _load(level)
     with open(IDX_DIR / "rlvmr_reference" / f"{level}_idx.json") as handle:

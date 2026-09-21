@@ -12,10 +12,8 @@
 # actually load its own checkpoint.  Merging here keeps that failure out of the
 # queue.
 #
-# The merge is idempotent: an existing `hf_merged` with weights is reused.  That
-# matters because a re-queued or restarted eval must not spend ten minutes
-# re-writing 28 GB it already has, and because the merged directory is the thing
-# every downstream eval and paper table points at.
+# The merge is idempotent: an existing `hf_merged` with weights is reused, so a
+# re-queued or restarted eval does not rewrite it.
 #
 # Usage:
 #   eval_after_train.sh --dataset alfworld --method global-2 \

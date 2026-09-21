@@ -539,19 +539,16 @@ class SciWorldEnvironmentManager(EnvironmentManagerBase):
                 # than RLVMR's `done and score > 0`, which is reported alongside as
                 # rlvmr_success_rate for comparability with its Table 1.  The two can
                 # only differ when ScienceWorld's step() raises `done` for a reason
-                # other than completion, and counting that as a win is a reward-hacking
-                # route (spam `wait`, which burns 10 ticks a turn, until the JVM
-                # truncates and the accumulated partial credit reads as a success).
+                # other than completion, in which case the looser definition banks the
+                # accumulated partial credit as a win.
                 success['success_rate'].append(float(info['won']))
-                # RLVMR's literal definition. Reference only, never the gate: it is
-                # what makes our numbers comparable to the published ones, and it is
-                # also the alarm -- a policy farming truncation drives this up while
-                # success_rate stays flat.
+                # RLVMR's literal definition.  Reference only, never the gate: it is
+                # what makes our numbers comparable to the published ones.
                 success['rlvmr_success_rate'].append(
                     float(info.get('rlvmr_won', info['won'])))
                 # How often the simulator's tick budget -- not the rollout loop --
-                # ended the episode.  Reported so the exploit above can never again
-                # hide inside a rising success rate.
+                # ended the episode.  Reported because it is the whole of the gap
+                # between the two definitions above.
                 #
                 # The awkward name is load-bearing, exactly like
                 # sciworld_task_score's: verl only forwards metrics whose key
@@ -809,10 +806,9 @@ def make_envs(config):
         # RLVMR's published ScienceWorld numbers are the val readings of their own
         # training run, and reproducing them item for item needs THEIR index ordering
         # and THEIR per-worker draw -- see load_variations_idx and
-        # rlvmr_variation_draw.  Both are scoped to the val env on purpose: the train
-        # env must keep our ordering (every measured p_T is against it) and our
-        # per-group draw (their per-worker draw has no group semantics, so the
-        # group-relative advantage would become a cross-task baseline).
+        # rlvmr_variation_draw.  Both are scoped to the val env: the train env keeps
+        # our ordering and our per-group draw, since their per-worker draw has no
+        # group semantics.
         rlvmr_eval_compat = bool(config.env.sciworld.get('rlvmr_eval_compat', False))
         val_kwargs = dict(
             env_kwargs,

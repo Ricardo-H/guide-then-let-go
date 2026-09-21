@@ -12,7 +12,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Guard the ScienceWorld success definition against the truncation exploit.
+"""Guard the ScienceWorld success definition against simulator truncation.
 
 ``SciWorldWorker.step`` turns the simulator's ``(obs, score, done, info)`` into our
 ``won`` / reward.  ScienceWorld's own ``step`` conflates three terminations into one
@@ -26,16 +26,10 @@ Only the first is a real ending, and the raw flag is discarded, so we read it ba
 the gateway and gate the reward on it: **a reward is paid only for an absolutely
 completed trajectory**, cross-checked against full score and against the tick budget.
 
-Counting the second termination as a win is a reward-hacking route, and it is not
-hypothetical: the first 150-step 1.5B GRPO teacher found it at ~step 119 and climbed
-from 4% to 98% "success" with **zero** episodes reaching score >= 100, 125 of its last
-127 successful trajectories ending in ``wait`` (which advances 10 simulator ticks at a
-time, so ~10 of them exhaust the budget of 100), and 56% of the actions in those
-trajectories being ``wait``.
-
-Pinning ``env_step_limit`` above ``env.max_steps`` does NOT prevent this, which is
-why these tests exist: one rollout turn can consume many simulator ticks, so 30
-turns can burn 300 ticks against a limit of 100.
+Pinning ``env_step_limit`` above ``env.max_steps`` does not by itself exclude the
+second termination, which is why these tests exist: one rollout turn can consume
+many simulator ticks -- ``wait`` advances 10 at a time -- so 30 turns can burn 300
+ticks against a limit of 100.
 
 These tests drive the wrapper with a fake simulator, so they need neither a JVM nor
 the scienceworld wheel.
@@ -125,11 +119,10 @@ def _worker(script, monkeypatch):
 
 
 def test_simulator_truncation_with_partial_credit_is_not_a_win(monkeypatch):
-    """The exploit itself: budget exhausted, partial credit banked, no completion.
+    """Budget exhausted, partial credit banked, no completion.
 
-    This is exactly what the hacked teacher produced -- ``done`` is true only
-    because ``moves`` passed the limit, and score is a leftover 10 of 100.  Before
-    the fix this returned won=True and the full 10.0 reward.
+    ``done`` is true only because ``moves`` passed the limit, and score is a
+    leftover 10 of 100.
     """
     worker = _worker([(10, ENV_STEP_LIMIT + 1, False)], monkeypatch)
     _obs, reward, done, info = worker.step('wait')
@@ -161,8 +154,7 @@ def test_partial_credit_without_completion_is_not_a_win(monkeypatch):
     """Banked partial credit is never a reward, however much of it there is.
 
     Only ``isCompleted()`` pays.  ScienceWorld's score is graded progress over
-    subgoals, so 90 of 100 means "nearly", and the run that hacked the reward did so
-    precisely by converting "nearly" into "won".  ``task_score`` still reports the
+    subgoals, so 90 of 100 means "nearly".  ``task_score`` still reports the
     progress, so nothing is lost from the metrics -- only from the reward.
     """
     worker = _worker([(90, 12, False)], monkeypatch)
@@ -193,7 +185,7 @@ def test_full_score_without_the_completion_flag_is_not_a_win(monkeypatch):
 
 
 def test_missing_gateway_accessor_falls_back_to_the_score(monkeypatch):
-    """A wheel without ``getCompleted()`` must still refuse the exploit.
+    """A wheel without ``getCompleted()`` must still refuse a truncated episode.
 
     The fallback is the score identity (completed <=> score == 100), never ``done``.
     """
@@ -246,10 +238,9 @@ def test_reported_metric_names_survive_verls_success_rate_filter():
     verl only forwards metrics whose key contains that substring -- see
     ``metric_utils.py`` (``if "success_rate" in k``) and the matching test in
     ``ray_trainer``'s validation path.  A key without it is dropped *silently*: the
-    run trains fine and the metric simply never appears in the log.  That already
-    happened once to the truncation metric, which is the one metric whose whole job
-    is to make the reward-hacking route visible, so pin the names.  (It is also why
-    ``sciworld_task_score`` carries its odd "(not success_rate)" suffix.)
+    run trains fine and the metric simply never appears in the log, so the names are
+    pinned here.  (It is also why ``sciworld_task_score`` carries its odd
+    "(not success_rate)" suffix.)
     """
     from agent_system.environments.env_manager import SciWorldEnvironmentManager
 

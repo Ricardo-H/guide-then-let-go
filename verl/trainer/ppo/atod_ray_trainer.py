@@ -353,9 +353,8 @@ class ATODRayTrainer(SODRayTrainer):
                 metrics.update(compute_throughout_metrics(batch=batch, timing_raw=timing_raw, n_gpus=n_gpus))
 
                 logger.log(data=metrics, step=self.global_steps)
-                # Also dump key step metrics to a local JSONL file so they are
-                # readable mid-run for offline wandb runs that don't stream to
-                # cloud. Stdout may be buffered/buried by tqdm, so write to disk.
+                # Also dump key step metrics to a local JSONL file: offline wandb
+                # runs do not stream, and stdout may be buffered behind tqdm.
                 try:
                     import json as _json
                     import os as _os

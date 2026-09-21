@@ -18,11 +18,9 @@ Our own sampler draws one ``(task_id, variation)`` per GRPO group and repeats it
 across the group, WITHOUT replacement.  RLVMR's draws one per worker from an
 independent Python-``random`` stream seeded ``seed + worker_index``, hence WITH
 replacement and with no group semantics at all.  Both have to exist: training needs
-ours (a group-relative advantage needs the group to share a task, and every measured
-``p_T`` is against our variation ordering), while an eval that claims comparability
-with RLVMR's Table 1 needs theirs, because the two samplers over the two index
-orderings score almost disjoint subsamples of the same pool -- measured 9/128 overlap
-on L0 test.
+ours, because a group-relative advantage needs the group to share a task, while an
+eval that claims comparability with RLVMR's Table 1 needs theirs, because the two
+samplers over the two index orderings score different subsamples of the same pool.
 
 These tests need no JVM and no Ray: the reconstruction is a pure function, which is
 why it lives outside ``SciWorldEnvs``.
@@ -87,10 +85,9 @@ def rlvmr_l0_test():
 def test_module_level_random_matches_instance(rlvmr_l0_test):
     """``random.Random(s)`` must equal ``random.seed(s)`` + module-level draws.
 
-    The whole reconstruction rests on this: RLVMR's worker reseeds the GLOBAL
-    ``random`` module, and we reproduce its stream with a ``random.Random`` instance
-    so 128 streams can coexist in one process.  If CPython ever decoupled the two,
-    every RLVMR-protocol number would silently start scoring a different sample.
+    RLVMR's worker reseeds the GLOBAL ``random`` module; the reconstruction
+    reproduces its stream with a ``random.Random`` instance so 128 streams can
+    coexist in one process.  The two must stay equivalent.
     """
     random.seed(1234)
     via_module = [random.choice(rlvmr_l0_test) for _ in range(5)]
@@ -107,9 +104,8 @@ def test_rlvmr_draw_matches_the_golden_step150_sample(rlvmr_l0_test):
 def test_rlvmr_draw_is_with_replacement(rlvmr_l0_test):
     """Their per-worker streams are independent, so workers collide.
 
-    128 draws yielding 122 distinct variations is not a bug to fix -- it is what
-    their published number was computed over, and 'improving' it would put us back
-    to scoring a different exam.  It is also why ``SciWorldEnvs`` skips its
+    128 draws yielding 122 distinct variations is what their published number was
+    computed over, not a bug to fix.  It is also why ``SciWorldEnvs`` skips its
     distinctness check in this mode.
     """
     draws = rlvmr_variation_draw(VAL_SEED, 128, rlvmr_l0_test, val_pass=STEP150_VAL_PASS)
@@ -119,9 +115,7 @@ def test_rlvmr_draw_is_with_replacement(rlvmr_l0_test):
 def test_rlvmr_draw_depends_on_the_pass_number(rlvmr_l0_test):
     """Every validation pass re-draws, so the pass number identifies the sample.
 
-    Their val curve therefore moves mostly because the exam changed, which is what
-    makes a best-over-31 checkpoint choice worth several points and why
-    ``rlvmr_val_pass`` is configurable rather than baked in.
+    That is why ``rlvmr_val_pass`` is configurable rather than baked in.
     """
     first = set(rlvmr_variation_draw(VAL_SEED, 128, rlvmr_l0_test, val_pass=1))
     last = set(rlvmr_variation_draw(VAL_SEED, 128, rlvmr_l0_test, val_pass=STEP150_VAL_PASS))
@@ -130,11 +124,7 @@ def test_rlvmr_draw_depends_on_the_pass_number(rlvmr_l0_test):
 
 @requires_rlvmr_reference
 def test_rlvmr_draw_depends_on_the_index_ordering():
-    """Same seed, same pass, same pair SET, different ordering -> different exam.
-
-    This is the failure that made our 0.1328 look like it was 8 points below RLVMR's
-    21.1 when the two numbers had 9 of 128 questions in common.
-    """
+    """Same seed, same pass, same pair SET, different ordering -> different sample."""
     theirs = load_variations_idx(0, "test", ordering="rlvmr")
     ours = load_variations_idx(0, "test")
     assert {tuple(x) for x in ours} == {tuple(x) for x in theirs}
@@ -268,8 +258,8 @@ def test_envs_refuse_rlvmr_sampling_with_groups(monkeypatch, rlvmr_l0_test):
     """A training-shaped env must not be able to turn this on.
 
     Their draw is per worker, so each of a group's rollouts would start on a
-    different task and the group-relative advantage would silently become a
-    cross-task baseline -- the exact defect we chose not to inherit.
+    different task and the group-relative advantage would become a cross-task
+    baseline.
     """
     with pytest.raises(ValueError, match="eval-only"):
         _envs_with_stubbed_ray(
@@ -305,10 +295,8 @@ def test_envs_refuse_a_second_reset_under_rlvmr_sampling(monkeypatch, rlvmr_l0_t
 
 
 def test_envs_own_sampler_repeats_one_variation_across_each_group(monkeypatch):
-    """The property their sciworld wrapper lacks, and the reason we keep ours.
-
-    A GRPO group's members must share a task or the group mean/std is a cross-task
-    baseline rather than a per-task one.
+    """A GRPO group's members must share a task, or the group mean/std is a
+    cross-task baseline rather than a per-task one.
     """
     pool = [[t, 0] for t in range(64)]
     envs, dispatched = _envs_with_stubbed_ray(

@@ -77,10 +77,8 @@ def test_grpo_train_command_carries_legacy_kl(monkeypatch):
 
 def test_single_grpo_method_takes_cross_step_statistics(monkeypatch):
     # There is exactly one GRPO method.  It relies on cross-step group statistics
-    # rather than the zero-variance guard: with every normalized row inside its
-    # group's mean/std population, no advantage can divide by a std of ~0 and
-    # explode to O(1e5), so the guard is redundant and must not reappear as a
-    # second "stabilized" GRPO id.
+    # rather than the zero-variance guard, which must not reappear as a second
+    # "stabilized" GRPO id.
     assert "grpo_zvar" not in METHODS
     assert METHODS["grpo"].overrides == ()
     monkeypatch.setenv("WANDB_API_KEY", "key")
@@ -186,9 +184,9 @@ def test_dataset_default_train_size_is_validated():
 
 
 def test_legacy_loss_space_opd_id_stays_unregistered():
-    # ``pure_opd`` denoted a loss-space KD objective in the legacy project.
-    # The advantage-space baseline is registered as ``grpo_opd`` instead, so
-    # the two unlike algorithms can never be referenced by the same name.
+    # ``pure_opd`` denotes a loss-space KD objective.  The advantage-space
+    # baseline is registered as ``grpo_opd`` instead, so the two unlike
+    # algorithms can never be referenced by the same name.
     assert "pure_opd" not in METHODS
     assert "sod_pure_opd" not in METHODS
 
@@ -300,12 +298,10 @@ def test_webshop_eval_grid_canonical_five_cells():
 def test_sciworld_eval_grid_defaults_to_seen_and_unseen():
     """Six cells, not nine: seen x unseen x three rollout seeds.
 
-    ``unseen_task`` is a valid split but not a default one.  The label selects the
+    ``unseen_task`` is a valid split but not a default one: the label selects the
     TRAINING partition as well as the eval partition, so a task-level generalisation
-    number only means anything for a checkpoint trained on unseen_task's own 19 tasks.
-    Our teachers train on all 29, so that cell would report held-out *variations* of
-    tasks the model has trained on while looking like an L2 number.  RLVMR trains one
-    run per level for exactly this reason.
+    number only means anything for a checkpoint trained on unseen_task's own 19
+    tasks.
     """
     grid = _eval_grid(parse(
         "eval", "--dataset", "sciworld", "--method", "grpo", "--student", "s",
@@ -335,10 +331,7 @@ def test_sciworld_split_labels_map_to_rlvmr_levels():
     The label is ours to name -- ScienceWorld's API exposes only
     get_variations_train/dev/test -- but the *level* it selects is RLVMR's, and it
     picks the training set as well as the eval one (unseen_task trains on 19 tasks,
-    not 29).  A rename that silently shifted a label onto a different level would
-    change what the run trains on, so pin the mapping.  The aliases stay accepted
-    so a run launched before the rename is still replayable from the string
-    recorded in its RUN_ARGV.txt.
+    not 29), so the mapping is pinned here.
     """
     from agent_system.environments.env_manager import (
         SCIWORLD_CANONICAL_EVAL_SPLITS,
@@ -389,12 +382,8 @@ def test_eval_command_sets_distinct_env_and_rollout_seed(monkeypatch):
 def test_canonical_wandb_projects_are_pinned():
     """Golden: every wandb project a managed run may write to.
 
-    Project names drifted twice before this test existed -- ``atod_alfworld`` vs a
-    bare ``alfworld`` -- and an audit of the resulting workspace found runs
-    scattered over five projects, most of them filed against a name their own
-    config did not declare.  Changing a name here means
-    the existing history no longer accumulates, so it must be a deliberate edit
-    to this list rather than a side effect.
+    Changing a name here means the existing history no longer accumulates, so it
+    must be a deliberate edit to this list rather than a side effect.
     """
     assert {d: p.project for d, p in DATASET_PROFILES.items()} == {
         "alfworld": "gtl_alfworld",
@@ -412,8 +401,7 @@ def test_eval_logs_to_its_own_project(monkeypatch):
     """Eval must not land in the training project.
 
     An eval sweep is env_seeds x rollout_seeds x splits single-step runs, so
-    sharing the training project buries the curves (the legacy alfworld project
-    ended up 30 eval runs to 40 training ones).
+    sharing the training project would bury the training curves.
     """
     profile = DATASET_PROFILES["alfworld"]
     train = parse("train", "--dataset", "alfworld", "--method", "grpo", "--student", "s")
@@ -477,8 +465,7 @@ def test_sciworld_eval_uses_the_rlvmr_protocol(monkeypatch):
     their own training run.  Matching their hyperparameters is not enough to be
     comparable, because the sample is decided by three things their shell script does
     not mention -- their variation-index ordering, their per-worker draw, and
-    val_data_size=128 arriving as ONE batch.  Ours differed on all three, and the
-    result was two numbers with 9 of 128 questions in common being read side by side.
+    val_data_size=128 arriving as ONE batch.
     """
     monkeypatch.setenv("WANDB_API_KEY", "key")
     args = parse(
@@ -502,10 +489,10 @@ def test_sciworld_eval_uses_the_rlvmr_protocol(monkeypatch):
 def test_sciworld_training_keeps_our_own_sampler(monkeypatch):
     """The compat keys are eval-only, and that scoping is load-bearing.
 
-    Their per-worker draw would put a GRPO group's 8 rollouts on 8 different tasks
-    (verified against their code: seed_i = seed + i over env_num*group_n workers), so
-    the group-relative baseline would become a cross-task one.  Their index ordering
-    would additionally shift every training draw, invalidating every measured p_T.
+    Their per-worker draw (seed_i = seed + i over env_num*group_n workers) would put
+    a GRPO group's 8 rollouts on 8 different tasks, so the group-relative baseline
+    would become a cross-task one, and their index ordering would additionally shift
+    every training draw.
     """
     monkeypatch.setenv("WANDB_API_KEY", "key")
     args = parse(
@@ -584,12 +571,10 @@ def test_train_uses_legacy_8gpu_params(monkeypatch):
     monkeypatch.setenv("WANDB_API_KEY", "key")
     args = parse("train", "--dataset", "alfworld", "--method", "grpo", "--student", "student")
     command, _ = _build_command(args, 0)
-    # Stable resolved legacy values for the ALFWorld formal GRPO run.
     # mini=256/micro=32 are valid with train_batch_size=16 because the
     # multi-turn rollout flattens 16 x group(8)=128 trajectories across turns
     # (one actor row per turn), so the actor sees far more than 256 rows; verl's
-    # train_batch_size >= mini guard is commented out and the legacy grpo_opsd
-    # /gigpo scripts used train=16 + mini=256 together.
+    # train_batch_size >= mini guard is commented out.
     assert "actor_rollout_ref.actor.ppo_mini_batch_size=256" in command
     assert "actor_rollout_ref.actor.ppo_micro_batch_size_per_gpu=32" in command
     assert "actor_rollout_ref.rollout.log_prob_micro_batch_size_per_gpu=32" in command
@@ -605,9 +590,9 @@ def test_train_uses_legacy_8gpu_params(monkeypatch):
     assert "data.max_response_length=512" in command
 
 
-def test_train_alfworld_legacy_overrides_are_current_not_run_formal(monkeypatch):
-    """The profile must NOT regress to the legacy launcher's
-    values (mini=16/micro=8/logprob=16) which the refactor wrongly copied."""
+def test_train_alfworld_overrides_are_the_profile_not_the_launcher(monkeypatch):
+    """The profile must not carry the single-GPU launcher values
+    (mini=16/micro=8/logprob=16)."""
     monkeypatch.setenv("WANDB_API_KEY", "key")
     args = parse("train", "--dataset", "alfworld", "--method", "grpo", "--student", "student")
     command, _ = _build_command(args, 0)
@@ -636,7 +621,7 @@ def test_webshop_train_uses_legacy_canonical_params(monkeypatch):
     monkeypatch.setenv("WANDB_API_KEY", "key")
     args = parse("train", "--dataset", "webshop", "--method", "grpo", "--student", "student")
     command, _ = _build_command(args, 0)
-    # Stable resolved legacy values for the WebShop formal GRPO run.
+    # The 8-GPU WebShop values.
     assert "actor_rollout_ref.actor.ppo_mini_batch_size=64" in command
     assert "actor_rollout_ref.actor.ppo_micro_batch_size_per_gpu=4" in command
     assert "actor_rollout_ref.rollout.log_prob_micro_batch_size_per_gpu=8" in command
@@ -661,11 +646,9 @@ def test_sciworld_train_uses_rlvmr_reference_params(monkeypatch):
     args = parse("train", "--dataset", "sciworld", "--method", "grpo", "--student", "student")
     command, _ = _build_command(args, 0)
     # Values from RLVMR's examples/grpo_trainer/run_sciworld.sh, the reference
-    # configuration for this environment. OPID ships a modified fork; where the two
-    # disagree we follow RLVMR, since that is what its published numbers used.
-    # micro-batch and gpu_memory_utilization are throughput-only knobs and used to
-    # carry ALFWorld's 32 / 0.6; a per-step probe measured RLVMR's 16 / 0.5 as
-    # indistinguishable, so they are matched too.
+    # configuration for this environment.  micro-batch and gpu_memory_utilization
+    # are throughput-only knobs, matched to theirs so no row of the reference
+    # configuration is left unmatched.
     assert "actor_rollout_ref.actor.ppo_mini_batch_size=256" in command
     assert "actor_rollout_ref.actor.ppo_micro_batch_size_per_gpu=16" in command
     assert "actor_rollout_ref.rollout.log_prob_micro_batch_size_per_gpu=16" in command
@@ -676,29 +659,24 @@ def test_sciworld_train_uses_rlvmr_reference_params(monkeypatch):
     assert "actor_rollout_ref.rollout.free_cache_engine=false" in command
     assert "actor_rollout_ref.rollout.reuse_weights_across_turns=false" in command
     assert "actor_rollout_ref.ref.fsdp_config.param_offload=true" in command
-    # RLVMR's run_sciworld.sh values. The inherited 4096/512 measurably bound: at the
-    # real max_steps=30 the probe logged response_length/max exactly 512.0 with
-    # clip_ratio up to 0.003, i.e. truncated actions drawing the invalid-action
-    # penalty. The prompt cap never bound (max 1207) but is matched too, so no length
-    # in the RLVMR comparison needs a "different but harmless" argument.
+    # RLVMR's run_sciworld.sh values.  At max_steps=30 the 512 response cap
+    # inherited from the other profiles binds, and a truncated action draws the
+    # invalid-action penalty, so this is a reward difference and not a padding one.
     assert "data.max_prompt_length=6000" in command
     assert "data.max_response_length=1024" in command
     # One JVM per env worker, so the CPU reservation must not stay at the base 0.1.
     assert "env.resources_per_worker.num_cpus=0.2" in command
     assert "env.sciworld.simplifications_preset=easy" in command
     # 'unseen' = RLVMR's level 1, the jar's test variations. RLVMR's run_sciworld.sh
-    # sets generalization_level=0; this is the one place we differ, and it is not a
-    # training difference -- levels 0 and 1 share one train set, so the label only
-    # picks which partition the in-training val pass reports (we report the harder
-    # one, matching what our ALFWorld profile does). The reported numbers come from
-    # the managed eval grid, which sweeps all three labels regardless.
+    # sets generalization_level=0; levels 0 and 1 share one train set, so the label
+    # only picks which partition the in-training val pass reports.  The reported
+    # numbers come from the managed eval grid, which sweeps all three labels.
     assert "env.sciworld.eval_dataset=unseen" in command
     # RLVMR's SciWorldEnvironmentManager never passes history_length to
-    # build_text_obs, so it uses that method's default of 2. (OPID's fork of
-    # run_sciworld.sh raises it to 5 -- that is OPID's change, not RLVMR's.)
+    # build_text_obs, so it uses that method's default of 2.
     assert "env.history_length=2" in command
-    # The RLVMR script does not set gamma, so it must stay at the config
-    # default rather than inheriting ALFWorld's resolved 0.95.
+    # The RLVMR script does not set gamma, so it stays at the config default
+    # rather than inheriting ALFWorld's 0.95.
     assert "algorithm.gamma=0.95" not in command
 
 
@@ -706,11 +684,10 @@ def test_sciworld_disables_invalid_action_penalty(monkeypatch):
     """ScienceWorld must end up at RLVMR's False, overriding the base override.
 
     This is a REWARD difference, not a throughput knob. RLVMR's run_alfworld.sh sets
-    use_invalid_action_penalty=True while its run_sciworld.sh sets False -- the
-    asymmetry is theirs. Our BASE_OVERRIDES carry the ALFWorld value, so the sciworld
-    profile has to win, and it only wins if the profile list is emitted AFTER the base
-    list (Hydra is last-wins). Asserting on the last occurrence is what makes this test
-    catch an ordering regression rather than just a missing token.
+    use_invalid_action_penalty=True while its run_sciworld.sh sets False.  Our
+    BASE_OVERRIDES carry the ALFWorld value, so the sciworld profile only wins if the
+    profile list is emitted AFTER the base list (Hydra is last-wins); the assertion is
+    on the last occurrence so an ordering change is caught, not just a missing token.
     """
     monkeypatch.setenv("WANDB_API_KEY", "key")
     flag = "actor_rollout_ref.actor.use_invalid_action_penalty"
@@ -734,10 +711,8 @@ def test_sciworld_env_step_limit_stays_above_max_steps(monkeypatch):
 
     RLVMR truncates at 30 in the rollout loop while leaving ScienceWorld's own
     limit at its default of 100, so 'done' only ever means genuine termination.
-    Since success is 'done and score > 0', lowering the JVM limit to max_steps
-    would make the env fire 'done' on truncation and count every timed-out
-    episode holding partial credit as a win -- silently inflating success_rate
-    and breaking comparability with RLVMR's published numbers.
+    Lowering the JVM limit to max_steps would make the env fire 'done' on
+    truncation instead.
     """
     monkeypatch.setenv("WANDB_API_KEY", "key")
     args = parse("train", "--dataset", "sciworld", "--method", "grpo", "--student", "student")
@@ -759,9 +734,9 @@ def test_sciworld_env_step_limit_absent_for_other_datasets(monkeypatch):
         assert not any(c.startswith("env.sciworld.") for c in command)
 
 
-def test_webshop_train_does_not_use_run_formal_values(monkeypatch):
-    """The profile must NOT regress to the legacy launcher's
-    WebShop values (micro=8/logprob=16/TP1/vLLM=0.6)."""
+def test_webshop_train_overrides_are_the_profile_not_the_launcher(monkeypatch):
+    """The profile must not carry the single-GPU launcher WebShop values
+    (micro=8/logprob=16/TP1/vLLM=0.6)."""
     monkeypatch.setenv("WANDB_API_KEY", "key")
     args = parse("train", "--dataset", "webshop", "--method", "grpo", "--student", "student")
     command, _ = _build_command(args, 0)
@@ -1159,12 +1134,9 @@ def test_eval_aggregation_rejects_empty_manifests(tmp_path, monkeypatch):
 # ---------------------------------------------------------------------------
 # teacher_score is a measurement, not a method constant
 #
-# Regression guard for a real defect: every gtl_* method hard-coded
-# teacher_score=0.5, which is nowhere near any teacher we trained.  The value
-# sets the zero point of the gate q_t = max(1 - p_S,t / p_T, 0), so
-# under-setting it extinguishes the gate early and silently cuts the KD dose --
-# no crash, no warning, only a wrong run.  It is a property of the teacher
-# checkpoint, so it is supplied per run and never defaulted.
+# p_T sets the zero point of the gate q_t = max(1 - p_S,t / p_T, 0) and is a
+# property of the teacher checkpoint, so it is supplied per run and never
+# defaulted or hard-coded by a method.
 # ---------------------------------------------------------------------------
 
 ALF_TEACHER = "/tmp/gtl-fixtures/models/alfworld-teacher"
