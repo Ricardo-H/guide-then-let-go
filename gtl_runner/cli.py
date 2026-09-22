@@ -856,8 +856,8 @@ def _preflight(args: argparse.Namespace, method, profile) -> None:
             path = WEBSHOP_DATA / name
             if not path.is_file() or path.stat().st_size == 0:
                 raise ValueError(
-                    f"WebShop catalog file missing or empty: {path}; it is a manual download, "
-                    "see the WebShop row of the Datasets table in README.md"
+                    f"WebShop catalog file missing or empty: {path}; fetch it with "
+                    "python scripts/gtl/download_webshop_data.py"
                 )
         index_dir = WEBSHOP_SEARCH_ENGINE / "indexes_1k"
         if not (index_dir / "segments_1").exists():

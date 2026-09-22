@@ -65,7 +65,8 @@ case "${ENV_NAME}" in
     for asset in items_shuffle_1000.json items_ins_v2_1000.json items_human_ins.json; do
       test -s "${WEBSHOP_DATA}/${asset}" || {
         printf 'Missing WebShop asset: %s/%s\n' "${WEBSHOP_DATA}" "${asset}" >&2
-        printf 'The upstream Google Drive link may require a browser cookie or manual download.\n' >&2
+        printf 'Fetch the catalog: %s/bin/python %s/scripts/gtl/download_webshop_data.py\n' \
+          "${GTL_ENV}" "${GTL_ROOT}" >&2
         exit 1
       }
     done
