@@ -9,12 +9,12 @@ the CLI never sets ``use_kl_loss`` or ``kl_loss_*`` on its own.
 ``grpo`` keeps the actor KL penalty to the frozen reference policy; the
 teacher-based methods set ``use_kl_loss=false`` explicitly, because their
 divergence-to-teacher lives in the advantage (``grpo_opd``, ``sod``, ``atod``) or
-in a dedicated reverse-KL loss (``global-2``), never as a KL-to-reference penalty.
+in a dedicated reverse-KL loss (``ca-opd``), never as a KL-to-reference penalty.
 
 The three baselines are distinct algorithms, not three settings of one -- they
 differ in *how the teacher weight is set*: ``grpo_opd`` holds it fixed, ``sod``
 adapts it per turn to measured student/teacher disagreement, ``atod`` anneals it
-on a fixed step schedule, and ``global-2`` gates it on the measured outcome gap.
+on a fixed step schedule, and ``ca-opd`` gates it on the measured outcome gap.
 
 ``algorithm.use_kl_in_reward`` is shared (``false`` everywhere) and stays a CLI
 base override.  ``algorithm.gtl.teacher_score`` is likewise NOT declared here: it
@@ -104,7 +104,7 @@ METHODS = {
     # atod: coefficient annealing with T-DUR/TIP.  The teacher weight anneals on
     # a FIXED TIME schedule -- kl_coef 1.0 -> 0.1, rl_coef 1.0 -> 2.0 over
     # ``coef_anneal_steps=80`` -- regardless of how the student is doing.  That
-    # independence is what ``global-2`` replaces with a measured outcome gap, so
+    # independence is what ``ca-opd`` replaces with a measured outcome gap, so
     # this is the contrast case, not a tuning variant.  ``enable_soft_curriculum``
     # and ``tip_mean_preserve`` stay false to preserve the legacy contract.
     "atod": Method(
@@ -126,7 +126,10 @@ METHODS = {
         kl_overrides=NO_ACTOR_KL,
     ),
     # ---- MAIN METHOD ------------------------------------------------------
-    # global-2: outcome-gap annealed OPD with an irreversible handoff.
+    # ca-opd: capability-aware OPD with an irreversible handoff.  The teacher
+    # weight is *measured* from the student's own success rate, never scheduled
+    # -- that is the whole contrast with ``atod``, which anneals on step count
+    # regardless of how the student is doing.
     #
     #   p_T   = mean episode/success_rate over the teacher run's LAST FIVE training
     #           steps, measured once and passed as --teacher-score -- no extra eval.
@@ -140,7 +143,7 @@ METHODS = {
     # No local/per-group term: keep_pass_rate=false and shape_c=0 make the shape
     # term an exact no-op, so row_w == q_t uniformly.  One gate, one
     # hyperparameter (lambda_max), one measured constant (p_T).
-    "global-2": Method(
+    "ca-opd": Method(
         "verl.trainer.main_sod",
         needs_teacher=True,
         overrides=(

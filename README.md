@@ -1,8 +1,9 @@
 # Guide, Then Let Go
 
-**Outcome-gap annealed on-policy distillation for sparse-reward agentic RL.**
+**Capability-aware on-policy distillation for sparse-reward agentic RL.**
 
-Official implementation; paper TBD. Environments: **ALFWorld**, **WebShop**, **ScienceWorld**.
+Official implementation of **CA-OPD**; paper TBD.
+Environments: **ALFWorld**, **WebShop**, **ScienceWorld**.
 
 This file covers how to run the code. Training and evaluation protocols,
 hyperparameters and results are in the paper's appendix.
@@ -11,8 +12,9 @@ hyperparameters and results are in the paper's appendix.
 
 ## Method
 
-GRPO runs for the whole budget. A teacher adds a KD term whose weight is the
-*outcome gap*, and is dropped for good once the student catches up.
+GRPO runs for the whole budget. A teacher adds a KD term whose weight tracks
+the student's *current capability* relative to the teacher, and is dropped for
+good once the student catches up.
 
 ```
 before handoff:  L_t = L_GRPO + λ_max · q_t · L_OPD
@@ -24,6 +26,8 @@ q_t = max(1 − p_{S,t} / p_T, 0)
 - `L_OPD` — reverse KL (k3) against an external teacher, teacher log-probs detached.
 - `p_T` — the teacher's measured training success rate.
 - `p_{S,t}` — the student's, over a trailing five-step window.
+- `q_t` — the capability gap. It is measured, not scheduled: nothing about the
+  teacher's weight depends on the step count.
 - The first time `p_{S,t} ≥ p_T` the handoff **latches irreversibly** and the
   teacher forward pass is skipped for the rest of training.
 
@@ -33,7 +37,7 @@ Controller [gtl_gated_soft.py](verl/trainer/ppo/gtl_gated_soft.py) →
 
 | `--method` | Teacher | Teacher weight |
 | --- | :---: | --- |
-| **`global-2`** | yes | outcome-gap gate, irreversible handoff — **this paper** |
+| **`ca-opd`** | yes | measured capability gap, irreversible handoff — **this paper** |
 | `grpo` | — | baseline, and how teachers are trained |
 | `grpo_opd` | yes | fixed |
 | `sod` | yes | per-turn, from measured disagreement |
@@ -173,7 +177,7 @@ scripts/gtl/train_alfworld.sh --method grpo \
 
 **2. Measure `p_T`** — the teacher's mean `episode/success_rate` over its own
 steps 146–150. Measure it once per teacher and pass it to every student run that
-uses that teacher; `--method global-2` refuses to start without it.
+uses that teacher; `--method ca-opd` refuses to start without it.
 
 ```bash
 $PY scripts/gtl/teacher_score.py "$WANDB_DIR"/offline-run-<...>   # exact
@@ -183,7 +187,7 @@ $PY scripts/gtl/teacher_score.py "$GTL_LOG_ROOT"/<...>/run.log    # 3 decimals
 **3. Student.**
 
 ```bash
-scripts/gtl/train_alfworld.sh --method global-2 \
+scripts/gtl/train_alfworld.sh --method ca-opd \
   --student /path/to/qwen2.5-7b-instruct \
   --teacher /path/to/alfworld-teacher --teacher-score <p_T> \
   --seed 0 --gpus 8 --group-size 8 --train-size 16 --val-size 128 \
@@ -215,7 +219,7 @@ Then run `eval_alfworld.sh`, `eval_webshop.sh` or `eval_sciworld.sh`:
 ```bash
 CK=<merged-hf-checkpoint>
 
-scripts/gtl/eval_alfworld.sh --method global-2 \
+scripts/gtl/eval_alfworld.sh --method ca-opd \
   --student "$CK" --checkpoint "$CK" \
   --env-seeds 0 --rollout-seeds 0,1,2 \
   --splits eval_out_of_distribution,eval_in_distribution \

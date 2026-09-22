@@ -65,7 +65,7 @@ setup(
     packages=find_packages(where=".", include=["verl*", "agent_system*", "gtl_runner*"]),
     license="Apache 2.0",
     author="the Guide-Then-Let-Go authors",
-    description="Guide, Then Let Go: outcome-gap annealed on-policy distillation for sparse-reward agentic RL",
+    description="Guide, Then Let Go: capability-aware on-policy distillation for sparse-reward agentic RL",
     python_requires=">=3.10",
     install_requires=install_requires,
     extras_require=extras_require,

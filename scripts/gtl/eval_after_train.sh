@@ -16,7 +16,7 @@
 # re-queued or restarted eval does not rewrite it.
 #
 # Usage:
-#   eval_after_train.sh --dataset alfworld --method global-2 \
+#   eval_after_train.sh --dataset alfworld --method ca-opd \
 #     --student <path> --teacher <path> \
 #     --train-ckpt <.../global_step_150> --run-id <eval-run-id> [extra eval args]
 set -uo pipefail
