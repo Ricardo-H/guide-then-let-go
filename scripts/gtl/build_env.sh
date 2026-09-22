@@ -40,6 +40,8 @@ _find_conda_cmd() {
     CONDA_CMD=conda; _CONDA_BACKEND=conda; return
   fi
   printf 'No conda/mamba/micromamba found.  Install one, or set MICROMAMBA= or CONDA_CMD=.\n' >&2
+  printf 'A standalone micromamba is enough:\n' >&2
+  printf '  curl -Ls https://micro.mamba.pm/api/micromamba/linux-64/latest | tar -xj -C /usr/local bin/micromamba\n' >&2
   exit 1
 }
 

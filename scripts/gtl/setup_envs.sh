@@ -24,26 +24,36 @@ case "${ENV_NAME}" in
     # PDDL logic, and importing the package proves none of it is present. Check
     # what `alfworld-download -f` writes, or setup reports ok and the run dies
     # later inside a Ray worker.
+    #
+    # Only a warning under INSTALL=1: `alfworld-download` is a console script
+    # from the alfworld wheel this very step installs, so the data cannot exist
+    # yet the first time through. The plain (verify) invocation, which is what
+    # `setup_envs.sh all` runs, still fails hard.
+    alfworld_missing=
     for asset in json_2.1.1/train json_2.1.1/valid_seen json_2.1.1/valid_unseen; do
-      test -d "${ALFWORLD_DATA}/${asset}" || {
-        printf 'Missing ALFWorld game files: %s/%s\n' "${ALFWORLD_DATA}" "${asset}" >&2
-        printf 'Fetch them with `%s/bin/alfworld-download -f`.\n' "${GTL_ENV}" >&2
-        exit 1
-      }
+      test -d "${ALFWORLD_DATA}/${asset}" || alfworld_missing="${ALFWORLD_DATA}/${asset}"
     done
     for asset in logic/alfred.pddl logic/alfred.twl2; do
-      test -s "${ALFWORLD_DATA}/${asset}" || {
-        printf 'Missing ALFWorld logic file: %s/%s\n' "${ALFWORLD_DATA}" "${asset}" >&2
-        printf 'Fetch it with `%s/bin/alfworld-download -f`.\n' "${GTL_ENV}" >&2
-        exit 1
-      }
+      test -s "${ALFWORLD_DATA}/${asset}" || alfworld_missing="${ALFWORLD_DATA}/${asset}"
     done
+    if [[ -n "${alfworld_missing}" ]]; then
+      printf 'Missing ALFWorld data: %s\n' "${alfworld_missing}" >&2
+      printf 'Fetch it with `%s/bin/alfworld-download -f`.\n' "${GTL_ENV}" >&2
+      [[ "${INSTALL}" == 1 ]] || exit 1
+      printf 'note: continuing because INSTALL=1 -- alfworld-download ships with the wheel just installed.\n' >&2
+    fi
     "${GTL_ENV}/bin/python" -c 'from agent_system.environments.env_package.alfworld import build_alfworld_envs, alfworld_projection; print("ALFWorld package OK")'
     ;;
   webshop)
     if [[ "${INSTALL}" == 1 ]]; then
+      # Order and --no-deps both matter here. The vendored WebShop pins (numpy
+      # 1.26, spacy 3.7) have to win over the trainer stack's, so they go last;
+      # and `-e .[vllm]` *with* dependency resolution drags numpy 2.x back in,
+      # which breaks spaCy's compiled extensions with "numpy.dtype size
+      # changed". build_env.sh installs the project the same way, for the same
+      # reason -- it has already resolved the full stack into this prefix.
+      "${GTL_WEBSHOP_ENV}/bin/pip" install --no-deps -e "${GTL_ROOT}"
       "${GTL_WEBSHOP_ENV}/bin/pip" install -r "${GTL_ROOT}/agent_system/environments/env_package/webshop/webshop/requirements.txt"
-      "${GTL_WEBSHOP_ENV}/bin/pip" install -e "${GTL_ROOT}[vllm]"
     fi
     test -x "${GTL_WEBSHOP_ENV}/bin/python" || {
       printf 'No WebShop environment at %s; build it with `build_env.sh webshop`.\n' "${GTL_WEBSHOP_ENV}" >&2
