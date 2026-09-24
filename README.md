@@ -37,7 +37,7 @@ Controller [gtl_gated_soft.py](verl/trainer/ppo/gtl_gated_soft.py) →
 
 | `--method` | Teacher | Teacher weight |
 | --- | :---: | --- |
-| **`ca-opd`** | yes | measured capability gap, irreversible handoff — **this paper** |
+| **`gats`** | yes | measured capability gap, irreversible handoff — **this paper** |
 | `grpo` | — | baseline, and how teachers are trained |
 | `grpo_opd` | yes | fixed |
 | `sod` | yes | per-turn, from measured disagreement |
@@ -177,7 +177,7 @@ scripts/gtl/train_alfworld.sh --method grpo \
 
 **2. Measure `p_T`** — the teacher's mean `episode/success_rate` over its own
 steps 146–150. Measure it once per teacher and pass it to every student run that
-uses that teacher; `--method ca-opd` refuses to start without it.
+uses that teacher; `--method gats` refuses to start without it.
 
 ```bash
 $PY scripts/gtl/teacher_score.py "$WANDB_DIR"/offline-run-<...>   # exact
@@ -187,7 +187,7 @@ $PY scripts/gtl/teacher_score.py "$GTL_LOG_ROOT"/<...>/run.log    # 3 decimals
 **3. Student.**
 
 ```bash
-scripts/gtl/train_alfworld.sh --method ca-opd \
+scripts/gtl/train_alfworld.sh --method gats \
   --student /path/to/qwen2.5-7b-instruct \
   --teacher /path/to/alfworld-teacher --teacher-score <p_T> \
   --seed 0 --gpus 8 --group-size 8 --train-size 16 --val-size 128 \
@@ -219,7 +219,7 @@ Then run `eval_alfworld.sh`, `eval_webshop.sh` or `eval_sciworld.sh`:
 ```bash
 CK=<merged-hf-checkpoint>
 
-scripts/gtl/eval_alfworld.sh --method ca-opd \
+scripts/gtl/eval_alfworld.sh --method gats \
   --student "$CK" --checkpoint "$CK" \
   --env-seeds 0 --rollout-seeds 0,1,2 \
   --splits eval_out_of_distribution,eval_in_distribution \

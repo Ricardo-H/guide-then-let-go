@@ -1,7 +1,7 @@
 import pytest
 import torch
 
-from verl.trainer.ppo.gtl_gated_soft import GTLSchedule, gated_soft_weights, weighted_reverse_kl_loss
+from verl.trainer.ppo.gtl_gated_soft import GTLSchedule, gated_soft_weights, weighted_opd_advantage
 
 
 def test_gated_soft_weights_follow_the_legacy_formula():
@@ -124,13 +124,15 @@ def test_handoff_requires_a_window():
         GTLSchedule(teacher_score=0.5, handoff=True)
 
 
-def test_weighted_reverse_kl_respects_zero_rows():
+def test_weighted_opd_advantage_is_a_detached_logp_difference():
     student = torch.tensor([[-1.0, -2.0], [-1.0, -2.0]], requires_grad=True)
     teacher = torch.tensor([[-0.5, -2.5], [-0.5, -2.5]])
     mask = torch.ones_like(student)
     weights = torch.tensor([1.0, 0.0])
-    loss, metrics = weighted_reverse_kl_loss(student, teacher, mask, weights)
-    loss.backward()
-    assert student.grad[0].abs().sum() > 0
-    assert student.grad[1].abs().sum() == 0
+    adv, metrics = weighted_opd_advantage(student, teacher, mask, weights)
+    # Per-token: row_w * (log p_T - log p_S), zero on the zero-weight row.
+    expected = torch.tensor([[0.5, -0.5], [0.0, 0.0]])
+    torch.testing.assert_close(adv, expected)
+    # Advantage space: no gradient flows back through the student log-probs.
+    assert student.grad is None
     assert metrics["gtl/row_weight_mean"] == 0.5

@@ -50,7 +50,7 @@ def test_grpo_method_has_explicit_actor_kl():
 
 @pytest.mark.parametrize(
     "method_id",
-    ["grpo_opd", "sod", "atod", "ca-opd", "prompt_only"],
+    ["grpo_opd", "sod", "atod", "gats", "prompt_only"],
 )
 def test_opd_methods_explicit_no_actor_kl(method_id):
     # OPD/GTL divergence lives in the advantage/reverse-KL loss, never an actor
@@ -140,7 +140,7 @@ def test_sod_train_command_uses_the_stepwise_mode(monkeypatch):
 
 
 def test_teacher_baselines_receive_no_teacher_score(monkeypatch):
-    # teacher_score is the measured success rate feeding ca-opd's outcome-gap
+    # teacher_score is the measured success rate feeding gats's outcome-gap
     # gate.  The fixed-weight / fixed-schedule baselines never read it, so
     # appending one would be a silent, meaningless config under their runs.
     for method_id in ("grpo_opd", "sod", "atod"):
@@ -153,7 +153,7 @@ def test_no_method_carries_skill_or_self_distillation_config(monkeypatch):
     # teacher is always a separate model served by the RefPolicy worker.  A
     # ``skills_dir`` or ``use_external_teacher`` override reappearing here would
     # mean the dead branch has been wired back in.
-    for method_id in ("grpo_opd", "sod", "atod", "ca-opd"):
+    for method_id in ("grpo_opd", "sod", "atod", "gats"):
         command = _gtl_train_command(monkeypatch, "alfworld", method_id, ALF_TEACHER)
         assert not any("skills_dir" in value for value in command), method_id
         assert not any("skill_all" in value for value in command), method_id
@@ -212,7 +212,7 @@ def test_sod_and_grpo_opd_differ_in_mode_only():
 
 
 def test_atod_anneals_on_a_fixed_time_schedule():
-    # The contrast case against ca-opd: the teacher weight is driven by the
+    # The contrast case against gats: the teacher weight is driven by the
     # training step count alone, never by a measured outcome.
     overrides = METHODS["atod"].overrides
     assert "+algorithm.atod.enable_coef_anneal=true" in overrides
@@ -551,7 +551,7 @@ def test_eval_paths_group_cells_under_one_run(monkeypatch):
 def test_checkpoint_eval_is_method_agnostic(monkeypatch):
     monkeypatch.setenv("WANDB_API_KEY", "key")
     args = parse(
-        "eval", "--dataset", "webshop", "--method", "ca-opd", "--student", "base",
+        "eval", "--dataset", "webshop", "--method", "gats", "--student", "base",
         "--checkpoint", "/tmp/gtl-fixtures/checkpoints/run/global_step_10/actor",
     )
     _require_common(args)
@@ -1374,7 +1374,7 @@ def test_non_gtl_method_gets_no_teacher_score(monkeypatch):
 def test_missing_teacher_score_is_a_loud_error(monkeypatch):
     """A wrong teacher_score does not crash at runtime, so it must fail here."""
     monkeypatch.setenv("WANDB_API_KEY", "key")
-    args = parse("train", "--dataset", "alfworld", "--method", "ca-opd",
+    args = parse("train", "--dataset", "alfworld", "--method", "gats",
                  "--student", "student", "--teacher", ALF_TEACHER)
     _require_common(args)
     with pytest.raises(ValueError, match="requires --teacher-score"):
@@ -1384,7 +1384,7 @@ def test_missing_teacher_score_is_a_loud_error(monkeypatch):
 @pytest.mark.parametrize("value", ["0", "-0.1", "1.5"])
 def test_teacher_score_must_be_a_success_rate(value):
     """p_T is a measured success rate; the controller rejects anything else."""
-    args = parse("train", "--dataset", "alfworld", "--method", "ca-opd",
+    args = parse("train", "--dataset", "alfworld", "--method", "gats",
                  "--student", "student", "--teacher", ALF_TEACHER,
                  "--teacher-score", value)
     with pytest.raises(ValueError, match=r"must be in \(0, 1\]"):
@@ -1394,7 +1394,7 @@ def test_teacher_score_must_be_a_success_rate(value):
 @pytest.mark.parametrize("command,method_id", [
     ("train", "grpo"),          # no teacher at all
     ("train", "sod"),           # a teacher, but a fixed weight that never reads p_T
-    ("eval", "ca-opd"),       # val_only applies no advantage schedule
+    ("eval", "gats"),       # val_only applies no advantage schedule
 ])
 def test_teacher_score_is_refused_where_nothing_reads_it(command, method_id):
     """A silently ignored p_T reads as configured and is not."""
@@ -1410,7 +1410,7 @@ def test_teacher_score_is_refused_where_nothing_reads_it(command, method_id):
 def test_explicit_hydra_override_wins_and_needs_no_flag(monkeypatch, prefix):
     """An explicit override must not also demand the flag it supersedes."""
     monkeypatch.setenv("WANDB_API_KEY", "key")
-    args = parse("train", "--dataset", "alfworld", "--method", "ca-opd",
+    args = parse("train", "--dataset", "alfworld", "--method", "gats",
                  "--student", "student", "--teacher", ALF_TEACHER,
                  f"{prefix}algorithm.gtl.teacher_score=0.9")
     _require_common(args)

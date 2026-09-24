@@ -343,8 +343,6 @@ class DataParallelPPOActor(BasePPOActor):
             select_keys.append("loss_mask")
         if self.config.use_kl_loss:
             select_keys.append("ref_log_prob")
-        if self.config.get("use_gtl_loss", False):
-            select_keys.extend(("teacher_log_probs", "gtl_kd_row_w"))
         batch = data.select(batch_keys=select_keys).batch
         has_multi_modal_inputs = "multi_modal_inputs" in data.non_tensor_batch.keys()
 
@@ -445,20 +443,6 @@ class DataParallelPPOActor(BasePPOActor):
                         policy_loss = policy_loss + kl_loss * self.config.kl_loss_coef
                         metrics["actor/kl_loss"] = kl_loss.detach().item()
                         metrics["actor/kl_coef"] = self.config.kl_loss_coef
-
-                    if self.config.get("use_gtl_loss", False):
-                        from verl.trainer.ppo.gtl_gated_soft import weighted_reverse_kl_loss
-
-                        gtl_loss, gtl_metrics = weighted_reverse_kl_loss(
-                            student_log_probs=log_prob,
-                            teacher_log_probs=data["teacher_log_probs"],
-                            response_mask=response_mask,
-                            row_weights=data["gtl_kd_row_w"],
-                            loss_agg_mode=loss_agg_mode,
-                        )
-                        policy_loss = policy_loss + gtl_loss
-                        for key, value in gtl_metrics.items():
-                            metrics.setdefault(key, []).append(value)
 
                     if self.config.use_dynamic_bsz:
                         # relative to the dynamic bsz

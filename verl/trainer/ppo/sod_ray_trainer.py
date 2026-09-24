@@ -99,7 +99,6 @@ class SODRayTrainer(RayPPOTrainer):
         self.gtl_handoff = bool(gtl_cfg.get("handoff", False))
         self.gtl_handoff_patience = int(gtl_cfg.get("handoff_patience", 1))
         if self.gtl_enabled:
-            from omegaconf import open_dict
             from verl.trainer.ppo.gtl_gated_soft import GTLSchedule
 
             self.gtl_schedule = GTLSchedule(
@@ -109,8 +108,6 @@ class SODRayTrainer(RayPPOTrainer):
                 handoff=self.gtl_handoff,
                 handoff_patience=self.gtl_handoff_patience,
             )
-            with open_dict(self.config):
-                self.config.actor_rollout_ref.actor.use_gtl_loss = True
 
     def _resume_gtl_state_path(self) -> Path | None:
         mode = self.config.trainer.resume_mode
@@ -507,7 +504,7 @@ class SODRayTrainer(RayPPOTrainer):
                                     score_temp=self.gtl_score_temp,
                                     return_per_turn=self.gtl_dump_per_turn,
                                 )
-                                batch.batch["gtl_kd_row_w"] = mod_result["row_weight"].to(
+                                row_w = mod_result["row_weight"].to(
                                     batch.batch["responses"].device, dtype=torch.float32
                                 )
                                 metrics["gtl/q_applied"] = q_applied
@@ -537,7 +534,7 @@ class SODRayTrainer(RayPPOTrainer):
                                     metrics["gtl/local_zero_frac"] = (
                                         (gtl_result["group_score"] <= 1e-9).double().mean().item()
                                     )
-                                batch.batch["gtl_kd_row_w"] = row_w.to(
+                                row_w = row_w.to(
                                     batch.batch["responses"].device, dtype=torch.float32
                                 )
                                 metrics["gtl/q_applied"] = q_applied
@@ -548,10 +545,21 @@ class SODRayTrainer(RayPPOTrainer):
                             # Enforce it on the tensor so no local mode can leak a
                             # nonzero weight against the stand-in teacher.
                             if teacher_handed_off:
-                                batch.batch["gtl_kd_row_w"] = torch.zeros_like(
-                                    batch.batch["gtl_kd_row_w"]
-                                )
+                                row_w = torch.zeros_like(row_w)
                                 metrics["gtl/q_applied"] = 0.0
+                            # Teacher term enters the ADVANTAGE, exactly as the
+                            # sod_*/atod_* baselines do it: one shared clipped
+                            # surrogate over A_grpo + row_w * (log p_T - log p_S).
+                            from verl.trainer.ppo.gtl_gated_soft import weighted_opd_advantage
+
+                            opd_adv, opd_metrics = weighted_opd_advantage(
+                                student_log_probs=student_log_probs,
+                                teacher_log_probs=teacher_lp,
+                                response_mask=response_mask,
+                                row_weights=row_w,
+                            )
+                            batch.batch["advantages"] = grpo_adv + opd_adv
+                            metrics.update(opd_metrics)
                         else:
                             modified_adv, sod_metrics = compute_opd_advantage(
                                 grpo_advantages=grpo_adv,

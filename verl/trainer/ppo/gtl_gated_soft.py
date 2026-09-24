@@ -7,32 +7,28 @@ import math
 import torch
 
 
-def _aggregate(loss_mat: torch.Tensor, loss_mask: torch.Tensor, loss_agg_mode: str) -> torch.Tensor:
-    if loss_agg_mode == "token-mean":
-        return (loss_mat * loss_mask).sum() / loss_mask.sum().clamp(min=1)
-    from verl.trainer.ppo.core_algos import agg_loss
-
-    return agg_loss(loss_mat=loss_mat, loss_mask=loss_mask, loss_agg_mode=loss_agg_mode)
-
-
-def weighted_reverse_kl_loss(
+def weighted_opd_advantage(
     student_log_probs: torch.Tensor,
     teacher_log_probs: torch.Tensor,
     response_mask: torch.Tensor,
     row_weights: torch.Tensor,
-    loss_agg_mode: str = "token-mean",
 ) -> tuple[torch.Tensor, dict]:
-    """Reverse KL k3 estimate with detached per-row GTL coefficients."""
+    """Teacher-alignment term in advantage space: row_w * (log p_T - log p_S).
+
+    The teacher log-probs are detached, so this is a per-token advantage and not
+    a differentiable loss: it is added to the GRPO advantage and the sum rides
+    the SAME clipped surrogate as the sod_*/atod_* baselines.
+    """
     teacher_log_probs = teacher_log_probs.detach()
     row_weights = row_weights.detach().to(student_log_probs).reshape(-1, 1)
-    delta = (teacher_log_probs - student_log_probs).clamp(min=-10.0, max=10.0)
-    per_token = (torch.exp(delta) - delta - 1.0) * row_weights
-    loss = _aggregate(loss_mat=per_token, loss_mask=response_mask, loss_agg_mode=loss_agg_mode)
+    delta = (teacher_log_probs - student_log_probs).detach().clamp(min=-10.0, max=10.0)
+    opd_adv = delta * row_weights * response_mask
     with torch.no_grad():
+        mask_sum = response_mask.sum().clamp(min=1)
         token_counts = response_mask.sum(-1).to(row_weights)
         token_weighted = (row_weights.squeeze(-1) * token_counts).sum() / token_counts.sum().clamp(min=1)
-    return loss, {
-        "gtl/kd_loss": loss.detach().item(),
+    return opd_adv, {
+        "gtl/opd_term_mean": (opd_adv.abs().sum() / mask_sum).item(),
         "gtl/row_weight_mean": row_weights.mean().item(),
         "gtl/token_weighted_lambda_mean": token_weighted.item(),
     }
