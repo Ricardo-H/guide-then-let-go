@@ -1,8 +1,8 @@
 # Guide, Then Let Go
 
-**Capability-aware on-policy distillation for sparse-reward agentic RL.**
+**Gap-Adaptive Teacher Scheduling (GATS) for sparse-reward agentic RL.**
 
-Official implementation of **CA-OPD**; paper TBD.
+Official implementation of **GATS**; paper under review.
 Environments: **ALFWorld**, **WebShop**, **ScienceWorld**.
 
 This file covers how to run the code. Training and evaluation protocols,
@@ -17,18 +17,18 @@ the student's *current capability* relative to the teacher, and is dropped for
 good once the student catches up.
 
 ```
-before handoff:  L_t = L_GRPO + λ_max · q_t · L_OPD
+before handoff:  L_t = L_GRPO + λ_t · L_OPD
 after handoff:   L_t = L_GRPO
 
-q_t = max(1 − p_{S,t} / p_T, 0)
+λ_t = max(1 − M_{S,t} / M_T, 0)
 ```
 
 - `L_OPD` — reverse KL (k3) against an external teacher, teacher log-probs detached.
-- `p_T` — the teacher's measured training success rate.
-- `p_{S,t}` — the student's, over a trailing five-step window.
-- `q_t` — the capability gap. It is measured, not scheduled: nothing about the
+- `M_T` — the teacher's reference performance (mean success rate over its last K training steps).
+- `M_{S,t}` — the student's trailing-K success rate at step t.
+- `λ_t` — the capability gap weight. It is measured, not scheduled: nothing about the
   teacher's weight depends on the step count.
-- The first time `p_{S,t} ≥ p_T` the handoff **latches irreversibly** and the
+- The first time `M_{S,t} ≥ M_T` the handoff **latches irreversibly** and the
   teacher forward pass is skipped for the rest of training.
 
 Controller [gtl_gated_soft.py](verl/trainer/ppo/gtl_gated_soft.py) →
@@ -156,8 +156,17 @@ $PY scripts/gtl/download_models.py --root "$GTL_ROOT" --model all
 ```
 
 That fetches the base Qwen2.5-Instruct checkpoints (1.5B / 3B / 7B / 14B).
-Trained teachers and students are withheld during review; train a teacher with
-step 1 below and measure its `p_T`, and the student runs need nothing else.
+Trained teacher and GATS student checkpoints are available on Hugging Face:
+
+**[https://huggingface.co/collections/Ricardo-H/gtl](https://huggingface.co/collections/Ricardo-H/gtl)**
+
+Each repository name encodes the environment, teacher size, and student size
+(e.g. `alfworld-global2-1p5b-to-7b`). Download with:
+
+```bash
+huggingface-cli download Ricardo-H/alfworld-global2-1p5b-to-7b \
+  --local-dir models/alfworld-gats-1p5b-to-7b
+```
 
 ---
 
@@ -279,7 +288,7 @@ greppable. Point `GTL_CHECKPOINT_ROOT` at a large filesystem for anything past 7
 
 ```bibtex
 @misc{gtl,
-  title  = {Guide, Then Let Go: Outcome-Gap Annealed On-Policy Distillation
+  title  = {Guide, Then Let Go: Gap-Adaptive Teacher Scheduling
             for Sparse-Reward Agentic RL},
   year   = {2026},
   note   = {Preprint. Citation to be updated.}
