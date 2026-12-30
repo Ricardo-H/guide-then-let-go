@@ -7,29 +7,51 @@ import math
 import torch
 
 
-def weighted_opd_advantage(
+def trajectory_row_scales(response_mask: torch.Tensor, trajectory_ids) -> torch.Tensor:
+    """Row factors for a trajectory-mean, token-normalized OPD loss.
+
+    A trajectory may span several rows; each valid token receives the same
+    1 / trajectory_length weight. Row-mean aggregation then recovers the
+    mean across all nonempty trajectories in the rollout batch.
+    """
+    counts = response_mask.sum(-1).detach().cpu().tolist()
+    ids = list(trajectory_ids) if trajectory_ids is not None else list(range(len(counts)))
+    if len(ids) != len(counts):
+        raise ValueError("one trajectory ID per response row is required")
+    totals = {}
+    for uid, count in zip(ids, counts):
+        totals[uid] = totals.get(uid, 0) + count
+    n = sum(count > 0 for count in totals.values())
+    scales = [len(ids) / (n * totals[uid]) if n and totals[uid] else 0.0 for uid in ids]
+    return torch.tensor(scales, dtype=torch.float32, device=response_mask.device)
+
+
+def weighted_opd_loss(
     student_log_probs: torch.Tensor,
+    old_log_probs: torch.Tensor,
     teacher_log_probs: torch.Tensor,
     response_mask: torch.Tensor,
     row_weights: torch.Tensor,
+    trajectory_scales: torch.Tensor,
 ) -> tuple[torch.Tensor, dict]:
-    """Teacher-alignment term in advantage space: row_w * (log p_T - log p_S).
+    """Separate importance-weighted OPD objective (paper Eqs. 2, 4, 5).
 
-    The teacher log-probs are detached, so this is a per-token advantage and not
-    a differentiable loss: it is added to the GRPO advantage and the sum rides
-    the SAME clipped surrogate as the sod_*/atod_* baselines.
+    The frozen teacher and rollout policy are detached. The current student
+    appears in both the importance ratio and the log-probability difference,
+    as written in the paper. No PPO clipping is applied to this auxiliary loss.
     """
-    teacher_log_probs = teacher_log_probs.detach()
-    row_weights = row_weights.detach().to(student_log_probs).reshape(-1, 1)
-    delta = (teacher_log_probs - student_log_probs).detach().clamp(min=-10.0, max=10.0)
-    opd_adv = delta * row_weights * response_mask
+    valid = response_mask.bool() & (row_weights.reshape(-1, 1) != 0)
+    weight = row_weights.detach().to(student_log_probs).reshape(-1, 1)
+    log_ratio = torch.where(valid, student_log_probs.float() - old_log_probs.detach().float(), 0.0)
+    advantage = torch.where(valid, teacher_log_probs.detach().float() - student_log_probs.float(), 0.0)
+    per_token = -torch.exp(log_ratio) * advantage * weight
+    loss = (per_token.sum(-1) * trajectory_scales.detach().to(per_token)).mean()
     with torch.no_grad():
-        mask_sum = response_mask.sum().clamp(min=1)
-        token_counts = response_mask.sum(-1).to(row_weights)
-        token_weighted = (row_weights.squeeze(-1) * token_counts).sum() / token_counts.sum().clamp(min=1)
-    return opd_adv, {
-        "gtl/opd_term_mean": (opd_adv.abs().sum() / mask_sum).item(),
-        "gtl/row_weight_mean": row_weights.mean().item(),
+        token_counts = response_mask.sum(-1).to(weight)
+        token_weighted = (weight.squeeze(-1) * token_counts).sum() / token_counts.sum().clamp(min=1)
+    return loss, {
+        "gtl/kd_loss": loss.detach().item(),
+        "gtl/row_weight_mean": weight.mean().item(),
         "gtl/token_weighted_lambda_mean": token_weighted.item(),
     }
 
@@ -56,9 +78,8 @@ class GTLSchedule:
     is ~2 steps, which is short relative to the step-to-step variance of
     ``episode/success_rate``.
 
-    ``handoff=True`` adds the latch: the first time ``p_S >= p_T`` (after at
-    least ``window`` observations, and for ``handoff_patience`` consecutive
-    observations), ``handed_off`` is set and q is pinned to 0 forever.  A later
+    ``handoff=True`` adds the latch: the first time ``p_S >= p_T`` (using the available trailing observations, and for
+    ``handoff_patience`` consecutive observations), ``handed_off`` is set and q is pinned to 0 forever.  A later
     dip in the student's training success rate does NOT re-enable the teacher.
     ``handed_off`` is persisted, so a resume cannot silently un-latch.
     """
@@ -160,7 +181,7 @@ class GTLSchedule:
             if len(self.history) > self.window:
                 self.history = self.history[-self.window :]
             p_student = sum(self.history) / len(self.history)
-            warm = len(self.history) >= self.window
+            warm = bool(self.history)
         else:
             self.ema = score if self.ema is None else self.ema_beta * self.ema + (1 - self.ema_beta) * score
             p_student = self.ema
@@ -169,8 +190,7 @@ class GTLSchedule:
         self.q_ratio = max(1 - p_student / self.teacher_score, 0.0)
 
         if self.handoff and not self.handed_off:
-            # Only a full window may trip the latch: a partial mean is a different
-            # (higher-variance) statistic and must not decide a permanent exit.
+            # Use the available trailing mean, including before the window fills.
             if warm and p_student >= self.teacher_score:
                 self.above_streak += 1
             else:
