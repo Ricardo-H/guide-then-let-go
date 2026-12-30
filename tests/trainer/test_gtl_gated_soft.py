@@ -1,7 +1,7 @@
 import pytest
 import torch
 
-from verl.trainer.ppo.gtl_gated_soft import GTLSchedule, gated_soft_weights, weighted_opd_advantage
+from verl.trainer.ppo.gtl_gated_soft import GTLSchedule, gated_soft_weights, trajectory_row_scales, weighted_opd_loss
 
 
 def test_gated_soft_weights_follow_the_legacy_formula():
@@ -70,7 +70,7 @@ def test_handoff_is_irreversible_and_survives_resume():
     for step, score in enumerate((0.8, 0.8, 0.8), start=1):
         schedule.observe(score, step=step)
     assert schedule.is_handed_off()
-    assert schedule.handoff_step == 3
+    assert schedule.handoff_step == 1
     assert schedule.value() == 0.0
     # A later collapse must NOT bring the teacher back.
     record = schedule.observe(0.0, step=4)
@@ -82,17 +82,12 @@ def test_handoff_is_irreversible_and_survives_resume():
     assert restored.value() == 0.0
 
 
-def test_partial_window_cannot_latch():
-    """A partial mean is a higher-variance statistic; it must not decide a
-    permanent exit even when it is above the teacher score."""
+def test_partial_window_can_latch():
     schedule = GTLSchedule(teacher_score=0.5, window=5, handoff=True)
     schedule.observe(0.99, step=1)
-    assert schedule.value() == 0.0  # q may be 0 ...
-    assert not schedule.is_handed_off()  # ... but the latch has not tripped
-    for step, score in enumerate((0.0, 0.0, 0.0, 0.0), start=2):
-        schedule.observe(score, step=step)
-    assert not schedule.is_handed_off()
-    assert schedule.value() > 0.0  # teacher is back: nothing was latched
+    assert schedule.is_handed_off()
+    schedule.observe(0.0, step=2)
+    assert schedule.value() == 0.0
 
 
 def test_invalid_metric_cannot_trip_the_latch():
@@ -124,15 +119,36 @@ def test_handoff_requires_a_window():
         GTLSchedule(teacher_score=0.5, handoff=True)
 
 
-def test_weighted_opd_advantage_is_a_detached_logp_difference():
+def test_weighted_opd_loss_respects_zero_rows():
     student = torch.tensor([[-1.0, -2.0], [-1.0, -2.0]], requires_grad=True)
     teacher = torch.tensor([[-0.5, -2.5], [-0.5, -2.5]])
     mask = torch.ones_like(student)
     weights = torch.tensor([1.0, 0.0])
-    adv, metrics = weighted_opd_advantage(student, teacher, mask, weights)
-    # Per-token: row_w * (log p_T - log p_S), zero on the zero-weight row.
-    expected = torch.tensor([[0.5, -0.5], [0.0, 0.0]])
-    torch.testing.assert_close(adv, expected)
-    # Advantage space: no gradient flows back through the student log-probs.
-    assert student.grad is None
+    old = student.detach().clone()
+    loss, metrics = weighted_opd_loss(student, old, teacher, mask, weights, trajectory_row_scales(mask, None))
+    loss.backward()
+    assert student.grad[0].abs().sum() > 0
+    assert student.grad[1].abs().sum() == 0
     assert metrics["gtl/row_weight_mean"] == 0.5
+
+
+def test_opd_averages_trajectories_not_turns_or_tokens():
+    student = torch.tensor([[-2., -2.], [-2., -2.], [-2., -2.]], requires_grad=True)
+    old = student.detach().clone()
+    teacher = torch.tensor([[-1., -1.], [-1., -1.], [-2., -2.]], requires_grad=True)
+    mask = torch.tensor([[1, 1], [1, 0], [1, 0]])
+    scales = trajectory_row_scales(mask, ["a", "a", "b"])
+    loss, _ = weighted_opd_loss(student, old, teacher, mask, torch.ones(3), scales)
+    assert loss.item() == pytest.approx(-0.5)
+    loss.backward()
+    assert teacher.grad is None
+    assert student.grad[1, 1] == 0
+
+
+def test_opd_is_not_a_clipped_ppo_surrogate():
+    student = torch.tensor([[-1.]], requires_grad=True)
+    old = torch.tensor([[-2.]])
+    teacher = torch.tensor([[-0.5]])
+    mask = torch.ones_like(student)
+    loss, _ = weighted_opd_loss(student, old, teacher, mask, torch.tensor([0.25]), torch.ones(1))
+    assert loss.item() == pytest.approx(-0.125 * torch.exp(torch.tensor(1.)).item())

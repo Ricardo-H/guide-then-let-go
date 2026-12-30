@@ -7,9 +7,9 @@ of the method identity, so it is declared here rather than hard-coded by the CLI
 the CLI never sets ``use_kl_loss`` or ``kl_loss_*`` on its own.
 
 ``grpo`` keeps the actor KL penalty to the frozen reference policy; the
-teacher-based methods set ``use_kl_loss=false`` explicitly, because their
-divergence-to-teacher lives in the advantage as ``A_OPD = log p_T - log p_S``
-(teacher log-probs detached), never as a KL-to-reference penalty.
+teacher-based methods set ``use_kl_loss=false`` explicitly. Their teacher
+terms are separate OPD losses or advantage signals, never KL-to-reference
+penalties.
 
 The four teacher-based methods are distinct algorithms, not four settings of
 one -- they differ in *how the teacher weight multiplying A_OPD is set*:
@@ -48,8 +48,9 @@ GRPO_KL: tuple[str, ...] = (
     "actor_rollout_ref.actor.kl_loss_coef=0.01",
 )
 
-# OPD/GTL methods: the divergence-to-teacher lives in the advantage (OPD) or a
-# dedicated reverse-KL loss (GTL), not as an actor KL-to-reference penalty.  Set
+# OPD/GTL methods: the divergence-to-teacher lives in the advantage for the
+# baseline methods and in a separate importance-weighted OPD loss for GATS and fixed OPD, not as an actor
+# KL-to-reference penalty. Set
 # explicitly so the CLI cannot silently flip it.
 NO_ACTOR_KL: tuple[str, ...] = ("actor_rollout_ref.actor.use_kl_loss=false",)
 
@@ -73,8 +74,8 @@ METHODS = {
         "verl.trainer.main_ppo", needs_teacher=False, kl_overrides=GRPO_KL,
     ),
     # ---- BASELINES --------------------------------------------------------
-    # grpo_opd: fixed-weight advantage-space GRPO + OPD.  The teacher term
-    # enters the advantage at a constant coefficient (opd_coef=1.0) for the
+    # grpo_opd: fixed-weight loss-space GRPO + OPD.  The teacher term
+    # enters the objective at a constant coefficient (opd_coef=1.0) for the
     # entire run -- no schedule, no gate.  Named ``grpo_opd`` rather than
     # ``sod_grpo_opd``: it is the uniform (non-adaptive) counterpart to ``sod``,
     # not a SOD variant.
@@ -85,11 +86,13 @@ METHODS = {
             "+algorithm.sod.mode=uniform",
             "+algorithm.sod.opd_only=false",
             "+algorithm.sod.opd_coef=1.0",
+            "+algorithm.sod.fixed_opd_loss=true",
+            "actor_rollout_ref.actor.use_gtl_loss=true",
         ),
         kl_overrides=NO_ACTOR_KL,
     ),
     # sod: the inherited adaptive step-wise baseline (ATOD lineage).  Same
-    # advantage-space term as grpo_opd, but per-turn weights adapt to measured
+    # advantage-space term, with per-turn weights adapting to measured
     # student/teacher disagreement.
     "sod": Method(
         "verl.trainer.main_sod",
@@ -140,14 +143,11 @@ METHODS = {
     #           success rate.  observe() runs after the update, so step t's own
     #           outcome can never set step t's own weight.
     #   q_t   = max(1 - p_S,t / p_T, 0),   lambda_t = lambda_max * q_t
-    #   handoff: the first time p_S,t >= p_T (window full), lambda is pinned to 0
+    #   handoff: the first time p_S,t >= p_T (available trailing window), lambda is pinned to 0
     #           FOREVER and the teacher forward is skipped outright.
     #
-    # The teacher term itself is A_OPD = log p_T - log p_S (teacher log-probs
-    # detached), folded into the GRPO advantage at weight lambda_t -- the same
-    # advantage-space form as ``grpo_opd``/``sod``/``atod``, so the methods
-    # differ only in how the weight is chosen (fixed / per-turn / step-annealed
-    # / measured capability gap).
+    # GATS applies the capability-gap coefficient to the OPD loss in loss
+    # space. Fixed OPD uses the same loss; SOD and ATOD retain their existing definitions.
     #
     # No local/per-group term: keep_pass_rate=false and shape_c=0 make the shape
     # term an exact no-op, so row_w == q_t uniformly.  One gate, one
@@ -159,6 +159,7 @@ METHODS = {
             "+algorithm.sod.mode=uniform",
             "+algorithm.sod.opd_only=false",
             "+algorithm.gtl.enable=true",
+            "actor_rollout_ref.actor.use_gtl_loss=true",
             "+algorithm.gtl.lambda_max=1.0",
             # Trailing-5 window replaces the EMA; ema_beta is inert when window>0
             # but is still validated/persisted, so keep it at the registered value.

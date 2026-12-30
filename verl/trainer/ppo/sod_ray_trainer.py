@@ -3,8 +3,8 @@ SOD (Step-wise On-policy Distillation) Trainer.
 
 Teacher log-probs come from an independent RefPolicy worker loaded from a
 separate model path (``actor_rollout_ref.ref.model.path``), and the
-distillation signal is applied by modifying token-level advantages rather
-than by an auxiliary loss.
+distillation signal is applied in advantage space for SOD or via a separate
+OPD objective for GATS and fixed-weight OPD.
 """
 
 from pprint import pprint
@@ -44,8 +44,8 @@ class SODRayTrainer(RayPPOTrainer):
     """
     GRPO plus a distillation term against an external teacher.
 
-    Teacher log-probs come from the RefPolicy worker; the distillation signal
-    enters through the advantages (OPD/SOD), not through an auxiliary loss.
+    Teacher log-probs come from the RefPolicy worker. SOD enters through advantages, while GATS and fixed OPD add a separate OPD loss
+    to the GRPO policy loss.
     """
 
     def __init__(self, *args, **kwargs):
@@ -72,6 +72,7 @@ class SODRayTrainer(RayPPOTrainer):
         self.sod_beta_max = sod_cfg.get("beta_max", 0.3)
         gtl_cfg = self.config.algorithm.get("gtl", {})
         self.gtl_enabled = gtl_cfg.get("enable", False)
+        self.fixed_opd_loss = bool(sod_cfg.get("fixed_opd_loss", False))
         self.gtl_lambda_max = float(gtl_cfg.get("lambda_max", 1.0))
         # Modulated row weights: reuse q(t) but replace (1-pass_rate) with M2/M3.
         self.gtl_use_gate = gtl_cfg.get("use_gate", False)
@@ -98,6 +99,8 @@ class SODRayTrainer(RayPPOTrainer):
         self.gtl_window = int(gtl_cfg.get("window", 0))
         self.gtl_handoff = bool(gtl_cfg.get("handoff", False))
         self.gtl_handoff_patience = int(gtl_cfg.get("handoff_patience", 1))
+        self.config.actor_rollout_ref.actor.use_gtl_loss = self.gtl_enabled or self.fixed_opd_loss
+
         if self.gtl_enabled:
             from verl.trainer.ppo.gtl_gated_soft import GTLSchedule
 
@@ -547,19 +550,12 @@ class SODRayTrainer(RayPPOTrainer):
                             if teacher_handed_off:
                                 row_w = torch.zeros_like(row_w)
                                 metrics["gtl/q_applied"] = 0.0
-                            # Teacher term enters the ADVANTAGE, exactly as the
-                            # sod_*/atod_* baselines do it: one shared clipped
-                            # surrogate over A_grpo + row_w * (log p_T - log p_S).
-                            from verl.trainer.ppo.gtl_gated_soft import weighted_opd_advantage
-
-                            opd_adv, opd_metrics = weighted_opd_advantage(
-                                student_log_probs=student_log_probs,
-                                teacher_log_probs=teacher_lp,
-                                response_mask=response_mask,
-                                row_weights=row_w,
-                            )
-                            batch.batch["advantages"] = grpo_adv + opd_adv
-                            metrics.update(opd_metrics)
+                            # GATS uses the paper's loss-space objective. The
+                            # actor applies weighted_opd_loss to the same
+                            # minibatch policy loss as GRPO.
+                            batch.batch["gtl_kd_row_w"] = row_w
+                        elif self.fixed_opd_loss:
+                            batch.batch["gtl_kd_row_w"] = torch.full((grpo_adv.shape[0],), float(self.sod_opd_coef), device=grpo_adv.device, dtype=torch.float32)
                         else:
                             modified_adv, sod_metrics = compute_opd_advantage(
                                 grpo_advantages=grpo_adv,
@@ -587,6 +583,12 @@ class SODRayTrainer(RayPPOTrainer):
                             )
                             batch.batch["advantages"] = modified_adv
                             metrics.update(sod_metrics)
+
+                        if self.gtl_enabled or self.fixed_opd_loss:
+                            from verl.trainer.ppo.gtl_gated_soft import trajectory_row_scales
+
+                            trajectory_ids = list(zip(task_uids, traj_uids)) if task_uids is not None and traj_uids is not None else traj_uids
+                            batch.batch["gtl_trajectory_scales"] = trajectory_row_scales(response_mask, trajectory_ids)
 
                         # Log teacher-student gap
                         delta_t = (teacher_lp - student_log_probs) * response_mask
