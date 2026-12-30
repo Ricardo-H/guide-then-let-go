@@ -2,7 +2,7 @@
 
 **Gap-Adaptive Teacher Scheduling (GATS) for sparse-reward agentic RL.**
 
-Official implementation of **GATS**; paper under review.
+Implementation of **GATS**; paper under review. This loss-space revision follows the current manuscript objective. The originally reported runs have not been rerun with this revision.
 Environments: **ALFWorld**, **WebShop**, **ScienceWorld**.
 
 This file covers how to run the code. Training and evaluation protocols,
@@ -23,7 +23,7 @@ after handoff:   L_t = L_GRPO
 λ_t = max(1 − M_{S,t} / M_T, 0)
 ```
 
-- `L_OPD` — reverse KL (k3) against an external teacher, teacher log-probs detached.
+- `L_OPD = -mean(rho * (log pi_T - log pi_theta))` uses the importance ratio from the current and rollout student policies, with a mean over trajectories and valid tokens within each trajectory. The teacher is frozen. This auxiliary loss is added separately to GRPO.
 - `M_T` — the teacher's reference performance (mean success rate over its last K training steps).
 - `M_{S,t}` — the student's trailing-K success rate at step t.
 - `λ_t` — the capability gap weight. It is measured, not scheduled: nothing about the
@@ -156,11 +156,11 @@ $PY scripts/gtl/download_models.py --root "$GTL_ROOT" --model all
 ```
 
 That fetches the base Qwen2.5-Instruct checkpoints (1.5B / 3B / 7B / 14B).
-Trained teacher and GATS student checkpoints are available on Hugging Face:
+Previously released teacher and GATS student checkpoints are available on Hugging Face:
 
 **[https://huggingface.co/collections/Ricardo-H/gtl](https://huggingface.co/collections/Ricardo-H/gtl)**
 
-Each repository name encodes the environment, teacher size, and student size
+These checkpoints predate this code revision. Each repository name encodes the environment, teacher size, and student size
 (e.g. `alfworld-global2-1p5b-to-7b`). Download with:
 
 ```bash
