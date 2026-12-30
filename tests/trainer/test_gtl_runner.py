@@ -185,9 +185,8 @@ def test_dataset_default_train_size_is_validated():
 
 
 def test_legacy_loss_space_opd_id_stays_unregistered():
-    # ``pure_opd`` denotes a loss-space KD objective.  The advantage-space
-    # baseline is registered as ``grpo_opd`` instead, so the two unlike
-    # algorithms can never be referenced by the same name.
+    # ``pure_opd`` denotes a loss-space KD objective.  The fixed-weight
+    # baseline is registered as ``grpo_opd`` instead.
     assert "pure_opd" not in METHODS
     assert "sod_pure_opd" not in METHODS
 
@@ -199,13 +198,14 @@ def test_paper_baselines_are_registered():
         assert method_id in METHODS
 
 
-def test_sod_and_grpo_opd_differ_in_mode_only():
-    # Both are advantage-space OPD on the same trainer; the ONLY thing that
-    # separates the uniform baseline from the adaptive one is the weight mode.
+def test_fixed_opd_uses_loss_space_and_sod_uses_advantage_space():
+    # Fixed OPD uses the manuscript objective, SOD retains its original objective.
     grpo_opd = METHODS["grpo_opd"].overrides
     sod = METHODS["sod"].overrides
     assert "+algorithm.sod.mode=uniform" in grpo_opd
     assert "+algorithm.sod.mode=stepwise" in sod
+    assert "+algorithm.sod.fixed_opd_loss=true" in grpo_opd
+    assert "+algorithm.sod.fixed_opd_loss=true" not in sod
     shared = set(grpo_opd) & set(sod)
     assert "+algorithm.sod.opd_only=false" in shared
     assert "+algorithm.sod.opd_coef=1.0" in shared
